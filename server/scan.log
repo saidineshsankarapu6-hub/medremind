@@ -1,0 +1,8 @@
+
+MedRemind API on http://localhost:4000
+  push notifications : on
+  AI prescriptions   : on (groq)
+  emergency email    : off (set SMTP_*)
+  emergency SMS      : off (set TWILIO_*)
+
+[scheduler] started (grace 90m, escalate 30m)

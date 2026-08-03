@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../api.js';
+import { usePatient } from '../patient.js';
+import { Card, ErrorBox, formatTime } from '../components/Ui.jsx';
+
+// Phone photos are 3-12 MB, well past what the vision model accepts, and the
+// upload is slow over mobile data. Resizing in the browser costs nothing and
+// keeps enough resolution to read handwriting.
+const MAX_EDGE = 1400;
+const JPEG_QUALITY = 0.85;
+
+async function shrinkForUpload(file) {
+  // HEIC and anything else the canvas cannot decode goes through untouched so
+  // the server can return a clear message about it.
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close?.();
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
+  // If re-encoding somehow made it bigger, keep the original.
+  return blob && blob.size < file.size ? blob : file;
+}
+
+export default function Scan() {
+  const { patientId, refresh } = usePatient();
+  const navigate = useNavigate();
+  const fileRef = useRef(null);
+
+  const [status, setStatus] = useState(null);
+  const enabled = status?.enabled ?? null;
+  const [preview, setPreview] = useState(null);
+  const [proposal, setProposal] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api('/prescription/status')
+      .then(setStatus)
+      .catch(() => setStatus({ enabled: false, provider: null }));
+  }, []);
+
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+
+  async function upload(file) {
+    if (!file) return;
+    setError(null);
+    setProposal(null);
+    setPreview((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(file); });
+    setBusy(true);
+    try {
+      const prepared = await shrinkForUpload(file);
+      const body = new FormData();
+      body.append('image', prepared, 'prescription.jpg');
+      const { proposal } = await api('/prescription/scan', { method: 'POST', raw: true, body, patientId });
+      setProposal(proposal);
+      setSelected(new Set(proposal.medicines.map((_, i) => i)));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    const medicines = proposal.medicines.filter((_, i) => selected.has(i));
+    if (medicines.length === 0) {
+      setError('Select at least one medicine to add.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/prescription/confirm', { method: 'POST', patientId, body: { medicines } });
+      refresh();
+      navigate('/medicines');
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  function toggle(index) {
+    setSelected((s) => {
+      const next = new Set(s);
+      next.has(index) ? next.delete(index) : next.add(index);
+      return next;
+    });
+  }
+
+  if (enabled === false) {
+    return (
+      <>
+        <header className="page-head"><h1>Scan prescription</h1></header>
+        <Card>
+          <h3>Not set up yet</h3>
+          <p className="muted">
+            Reading prescriptions needs an AI model that can see images. Get a free key at{' '}
+            <code>console.groq.com/keys</code>, put it in <code>server/.env</code> as{' '}
+            <code>GROQ_API_KEY</code>, and restart the server.
+          </p>
+          <p className="muted">Everything else in the app works without it — you can add medicines by hand.</p>
+          <button type="button" className="primary" onClick={() => navigate('/medicines/new')}>
+            Add a medicine manually
+          </button>
+        </Card>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <header className="page-head">
+        <h1>Scan prescription</h1>
+      </header>
+
+      <ErrorBox error={error} />
+
+      {!proposal && (
+        <Card>
+          <p className="muted">
+            Photograph the whole prescription in good light. The app reads it and suggests
+            a schedule — you review and edit everything before it is saved.
+          </p>
+
+          {preview && <img className="scan-preview" src={preview} alt="Prescription you uploaded" />}
+
+          <input
+            ref={fileRef} type="file" accept="image/*" capture="environment" hidden
+            onChange={(e) => upload(e.target.files?.[0])}
+          />
+          <button type="button" className="primary" disabled={busy} onClick={() => fileRef.current?.click()}>
+            {busy ? 'Reading prescription…' : preview ? 'Choose a different photo' : 'Take or choose a photo'}
+          </button>
+
+          <p className="hint">
+            Always check the result against the paper. This is a typing aid, not medical advice.
+            {status?.provider === 'groq' && ' Handwriting is hard to read — check the doses carefully.'}
+          </p>
+        </Card>
+      )}
+
+      {proposal && (
+        <>
+          {proposal.warnings.length > 0 && (
+            <div className="alert warn">
+              <strong>Please double-check:</strong>
+              <ul>{proposal.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+            </div>
+          )}
+          {proposal.notes && <div className="alert info">{proposal.notes}</div>}
+
+          <p className="muted section-note">
+            {proposal.medicines.length} medicine{proposal.medicines.length === 1 ? '' : 's'} found.
+            Untick anything that is wrong, then add them.
+          </p>
+
+          {proposal.medicines.map((m, i) => (
+            <Card key={i} className={selected.has(i) ? 'proposal on' : 'proposal'}>
+              <label className="checkbox proposal-head">
+                <input type="checkbox" checked={selected.has(i)} onChange={() => toggle(i)} />
+                <span>
+                  <strong>{m.name}</strong>
+                  {m.dosage && <> · {m.dosage}</>}
+                  <span className={`pill confidence-${m.confidence}`}>{m.confidence} confidence</span>
+                </span>
+              </label>
+              <p className="muted">
+                {[m.form, m.instructions].filter(Boolean).join(' · ')}
+                {m.endDate ? ` · until ${m.endDate}` : ' · ongoing'}
+              </p>
+              <ul className="schedule-chips">
+                {m.schedules.map((s, j) => <li key={j}><strong>{formatTime(s.time)}</strong></li>)}
+              </ul>
+            </Card>
+          ))}
+
+          <div className="form-actions">
+            <button type="button" className="ghost" onClick={() => { setProposal(null); setError(null); }}>
+              Scan again
+            </button>
+            <button type="button" className="primary" disabled={busy} onClick={confirm}>
+              {busy ? 'Adding…' : `Add ${selected.size} medicine${selected.size === 1 ? '' : 's'}`}
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
