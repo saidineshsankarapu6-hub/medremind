@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
-import { api, getToken, setToken } from './api.js';
+import { api, syncServiceWorker } from './api.js';
+import { firebaseConfigured, signOut, watchAuth } from './firebase.js';
 import { speak, voiceEnabled } from './voice.js';
 
 import Auth from './pages/Auth.jsx';
@@ -11,8 +12,10 @@ import Scan from './pages/Scan.jsx';
 import History from './pages/History.jsx';
 import Analytics from './pages/Analytics.jsx';
 import Care from './pages/Care.jsx';
+import Admin from './pages/Admin.jsx';
 import Settings from './pages/Settings.jsx';
 import { PatientContext } from './patient.js';
+import { ErrorBox } from './components/Ui.jsx';
 
 const TABS = [
   { to: '/', label: 'Today', icon: '✓' },
@@ -25,36 +28,56 @@ const TABS = [
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  // When a caregiver switches to a patient, every screen reads that patient.
+  const [authError, setAuthError] = useState(null);
+  // When a caregiver opens a patient, every screen reads that patient.
   const [viewing, setViewing] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Name/role chosen on the sign-up form, needed for the first API call only.
+  const signupHints = useRef(null);
   const navigate = useNavigate();
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
+  /* Firebase owns the session; this reacts to it. */
   useEffect(() => {
-    if (!getToken()) {
+    if (!firebaseConfigured) {
       setLoading(false);
-      return;
+      return undefined;
     }
-    api('/auth/me')
-      .then(({ user }) => setUser(user))
-      .catch(() => setToken(null))
-      .finally(() => setLoading(false));
+
+    return watchAuth(async (fbUser) => {
+      if (!fbUser) {
+        setUser(null);
+        setViewing(null);
+        setLoading(false);
+        syncServiceWorker();
+        return;
+      }
+      try {
+        // Creates the profile on first sign-in, then returns it.
+        const { user } = await api('/auth/me', { signupHints: signupHints.current });
+        signupHints.current = null;
+        setUser(user);
+        setAuthError(null);
+        syncServiceWorker();
+      } catch (err) {
+        setAuthError(err);
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    });
   }, []);
 
   useEffect(() => {
-    const onSignedOut = () => {
-      setUser(null);
-      setViewing(null);
-    };
+    const onSignedOut = () => { setUser(null); setViewing(null); };
     window.addEventListener('medremind:signed-out', onSignedOut);
     return () => window.removeEventListener('medremind:signed-out', onSignedOut);
   }, []);
 
-  // The service worker relays pushes so the page can speak them and refresh.
+  /* The service worker relays pushes so the page can speak them and refresh. */
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (!('serviceWorker' in navigator)) return undefined;
     const onMessage = (event) => {
       const { type, payload } = event.data ?? {};
       if (type === 'PUSH') {
@@ -71,14 +94,8 @@ export default function App() {
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, [navigate, refresh]);
 
-  function handleAuthed(token, nextUser) {
-    setToken(token);
-    setUser(nextUser);
-    navigate('/');
-  }
-
-  function signOut() {
-    setToken(null);
+  async function handleSignOut() {
+    await signOut().catch(() => {});
     setUser(null);
     setViewing(null);
     navigate('/');
@@ -93,7 +110,21 @@ export default function App() {
     );
   }
 
-  if (!user) return <Auth onAuthed={handleAuthed} />;
+  if (!user) {
+    return (
+      <>
+        {authError && (
+          <div className="auth-error-banner">
+            <ErrorBox error={authError} />
+            <button type="button" className="ghost small" onClick={handleSignOut}>Sign out and retry</button>
+          </div>
+        )}
+        <Auth onSignedIn={(hints) => { signupHints.current = hints; }} />
+      </>
+    );
+  }
+
+  const isAdmin = user.role === 'admin';
 
   return (
     <PatientContext.Provider value={{ user, viewing, setViewing, refreshKey, refresh }}>
@@ -120,7 +151,8 @@ export default function App() {
             <Route path="/history" element={<History />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/care" element={<Care />} />
-            <Route path="/settings" element={<Settings onSignOut={signOut} />} />
+            <Route path="/admin" element={isAdmin ? <Admin /> : <Navigate to="/" replace />} />
+            <Route path="/settings" element={<Settings onSignOut={handleSignOut} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

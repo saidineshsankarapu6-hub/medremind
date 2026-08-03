@@ -1,5 +1,4 @@
 import nodemailer from 'nodemailer';
-import db from './db.js';
 
 // Email works with any SMTP account (a Gmail app password is enough).
 // SMS is left as an adapter: wire Twilio credentials in and sendSms starts working.
@@ -62,14 +61,7 @@ export async function sendSms({ to, body }) {
 }
 
 /** Alert a patient's emergency contacts and caregivers that doses are being missed. */
-export async function alertContacts(patient, missedCount, details) {
-  const contacts = db.prepare('SELECT * FROM emergency_contacts WHERE user_id = ?').all(patient.id);
-  const caregivers = db.prepare(`
-    SELECT u.name, u.email FROM care_links cl
-    JOIN users u ON u.id = cl.caregiver_id
-    WHERE cl.patient_id = ? AND cl.alert_on_miss = 1
-  `).all(patient.id);
-
+export async function alertContacts(patient, missedCount, details, contacts = [], caregivers = []) {
   const subject = `Medication alert: ${patient.name} has missed ${missedCount} doses`;
   const text = [
     `${patient.name} has missed ${missedCount} consecutive scheduled doses.`,
@@ -81,7 +73,7 @@ export async function alertContacts(patient, missedCount, details) {
 
   const results = [];
   for (const c of contacts) {
-    if (c.notify_after_missed > missedCount) continue;
+    if ((Number(c.notifyAfterMissed) || 2) > missedCount) continue;
     if (c.email) results.push(await sendEmail({ to: c.email, subject, text }));
     if (c.phone) results.push(await sendSms({ to: c.phone, body: `${subject}. ${details}` }));
   }

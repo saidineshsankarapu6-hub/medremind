@@ -1,8 +1,8 @@
 import webpush from 'web-push';
-import db from './db.js';
+import * as store from './store.js';
 
-// Web Push with self-generated VAPID keys: no Firebase, no third-party account.
-// Run `npm run genvapid` once and paste the pair into server/.env.
+// Web Push with self-generated VAPID keys: no Firebase Cloud Messaging account,
+// no third-party service. Run `npm run genvapid` once and paste the pair in.
 const PUBLIC = process.env.VAPID_PUBLIC_KEY;
 const PRIVATE = process.env.VAPID_PRIVATE_KEY;
 const SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@medremind.local';
@@ -23,10 +23,10 @@ export function publicKey() {
  * Deliver to every device the user has registered.
  * A 404/410 means the browser dropped the subscription, so we prune it.
  */
-export async function sendToUser(userId, payload) {
-  if (!pushEnabled) return { sent: 0, disabled: true };
+export async function sendToUser(uid, payload) {
+  if (!pushEnabled) return { sent: 0, total: 0, disabled: true };
 
-  const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId);
+  const subs = await store.listSubscriptions(uid);
   let sent = 0;
 
   await Promise.all(subs.map(async (sub) => {
@@ -38,9 +38,9 @@ export async function sendToUser(userId, payload) {
       sent += 1;
     } catch (err) {
       if (err.statusCode === 404 || err.statusCode === 410) {
-        db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
+        await store.deleteSubscriptionById(uid, sub.id);
       } else {
-        console.error(`[push] delivery failed for user ${userId}:`, err.statusCode, err.body ?? err.message);
+        console.error(`[push] delivery failed for ${uid}:`, err.statusCode, err.body ?? err.message);
       }
     }
   }));

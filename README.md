@@ -1,27 +1,144 @@
 # MedRemind
 
-A medicine reminder app that actually reaches you. Installs to a phone home
-screen, sends real notifications when the app is closed, reads them aloud, and
-lets a family member or doctor keep an eye on things.
+A medicine reminder app. Add your medicines, get notified when a dose is due,
+tap **Taken** or **Skip** straight from the notification, and see how well you
+are keeping up over time.
 
-Built as an installable PWA — no Play Store account, no Firebase, no paid
-services required to run the whole thing.
+Built as an installable web app (PWA), so it goes on a phone home screen and
+sends real notifications without needing the Play Store.
+
+> **Two versions exist.** This branch (`firebase`) uses Firebase Auth, Firestore
+> and cloud hosting. The `main` branch is the original: no accounts to create,
+> SQLite on your own machine, nothing to sign up for. `git checkout main` to
+> go back to it.
 
 ---
 
-## Quick start
+## What it does
 
-You need [Node.js](https://nodejs.org) 20 or newer. Nothing else — the database
-is a file.
+**Core**
+- Sign in with email/password or Google — patient, caregiver, doctor or admin
+- Add medicines with dose, form, instructions, start and end dates
+- Reminder times per weekday, several per medicine
+- Push notifications when a dose is due, **even with the app closed**
+- One-tap **Taken** / **Skip** from the notification itself
+- Today's dashboard and full dose history
 
-```bash
-# Terminal 1 — the API
+**Beyond the basics**
+- **Prescription scanning** — photograph a prescription, an AI reads it and
+  proposes a schedule for you to review
+- **Voice reminders** — reads the medicine name aloud
+- **Refill reminders** — tracks how many you have left
+- **Care circle** — share your record with family, a carer or a doctor
+- **Emergency contacts** — emailed if you miss several doses in a row
+- **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns
+- **Admin console** — manage accounts and roles, adherence across all patients
+
+---
+
+## How it is put together
+
+```
+Browser (React PWA)  ──►  API (Node/Express)  ──►  Firestore
+  Firebase Auth             verifies the                data
+  Firebase Hosting          Firebase ID token
+                                   ▲
+                             cron-job.org
+                     pings /api/tick every minute
+                       to send due reminders
+```
+
+- **Firebase Auth** handles sign-in. Passwords never touch this codebase.
+- **Firestore** stores everything.
+- **The API** verifies every request and is the only thing that talks to
+  Firestore. `firestore.rules` denies all direct browser access **on purpose** —
+  so a leaked Firebase config cannot expose anyone's medical records.
+- **Reminders** are driven by an external cron ping rather than an internal
+  timer, because free hosting sleeps when idle.
+
+Everything runs on free tiers. No credit card required.
+
+---
+
+## Running it on your computer
+
+You need [Node.js 20+](https://nodejs.org). Check with `node --version`.
+
+### 1. Create a Firebase project
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → **Create a project**
+2. Name it (e.g. `medremind`), accept the defaults → **Create project**
+
+### 2. Turn on sign-in
+
+1. Sidebar → **Build → Authentication → Get started**
+2. **Sign-in method** tab → **Email/Password** → enable → **Save**
+3. Same tab → **Google** → enable → choose a support email → **Save**
+
+### 3. Turn on the database
+
+1. Sidebar → **Build → Firestore Database → Create database**
+2. Pick a location near you (e.g. `asia-south1` for India)
+3. Choose **Start in production mode** — this app does not need open rules
+4. **Create**
+
+### 4. Collect the two sets of credentials
+
+**A. Web config** — for the app.
+
+Project settings (⚙ beside *Project Overview*) → **Your apps** → click the web
+icon **`</>`** → nickname → **Register app**. Copy the values into
+`client/.env`:
+
+```
+VITE_FIREBASE_API_KEY=AIza...
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project
+VITE_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
+VITE_FIREBASE_APP_ID=1:123:web:abc
+VITE_API_URL=
+```
+
+Leave `VITE_API_URL` blank for local development.
+
+> These values are public by design — they identify your project, they do not
+> grant access to it.
+
+**B. Service account** — for the API.
+
+Project settings → **Service accounts** tab → **Generate new private key** →
+**Generate key**. A `.json` file downloads. Open it, copy the **entire**
+contents, and paste it into `server/.env` on one line inside single quotes:
+
+```
+FIREBASE_SERVICE_ACCOUNT='{"type":"service_account","project_id":"...",...}'
+FIREBASE_PROJECT_ID=your-project
+```
+
+> **This file is a master key to your database.** Never commit it, never paste
+> it into a chat, never put it anywhere under `client/`.
+
+### 5. Generate notification keys
+
+```
+cd server
+npm run genvapid
+```
+
+Paste the two lines it prints into `server/.env`.
+
+### 6. Install and run
+
+```
 cd server
 npm install
-npm run genvapid          # prints notification keys; paste them into server/.env
 npm run dev
+```
 
-# Terminal 2 — the app
+In a **second terminal**:
+
+```
 cd client
 npm install
 npm run dev
@@ -29,209 +146,209 @@ npm run dev
 
 Open **http://localhost:5173** and create an account.
 
-> A `server/.env` with working notification keys is already committed for local
-> development, so you can skip `genvapid` on first run. Generate your own before
-> deploying anywhere real.
+> **The first account to sign up becomes the admin.** Make it yours.
 
-### Running it as one process
-
-```bash
-cd client && npm run build     # outputs to client/dist
-cd ../server && npm start      # serves the API *and* the built app on :4000
-```
+> **Windows PowerShell:** if you see *"running scripts is disabled on this
+> system"*, use `npm.cmd run dev`, or run this once:
+> `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`
 
 ---
 
-## Installing it on your phone
+## Optional: prescription scanning
 
-Both devices must be on the same Wi-Fi.
-
-1. Build and start the single-process version above.
-2. Find your computer's local IP (`ipconfig` on Windows, `ifconfig` on macOS).
-3. On your phone open `http://<that-ip>:4000`.
-4. **Android/Chrome:** menu → *Add to Home screen*.
-   **iPhone/Safari:** share → *Add to Home Screen*.
-5. Open it from the home screen icon, then Settings → *Turn on* reminder
-   notifications.
-
-**iPhone note:** iOS only allows web push from an app that has been added to the
-Home Screen (iOS 16.4+). Reminders will not arrive from a normal Safari tab.
-
-**Real-device note:** browsers require HTTPS for service workers, with an
-exception for `localhost`. Over a LAN IP, notifications may be blocked. For
-testing on a phone, tunnel it: `npx localtunnel --port 4000` (or ngrok) and open
-the HTTPS URL it gives you.
-
----
-
-## What works out of the box
-
-Everything below needs no accounts, keys, or payment:
-
-| Feature | Notes |
-|---|---|
-| Accounts and sign-in | JWT + bcrypt, 30-day sessions |
-| Add medicines | Dose, form, instructions, start/end dates |
-| Reminder times | Per-time-of-day, per-weekday, presets for 1–4× daily |
-| Timezone-correct scheduling | An 8 AM dose is 8 AM where *you* are |
-| Push notifications | Web Push with self-generated VAPID keys — works with the app closed |
-| One-tap Taken / Skip | Directly from the notification, without opening the app |
-| Voice reminders | Reads the medicine aloud via the browser's speech engine |
-| Today's dashboard | Progress ring, next dose, low-stock warnings |
-| History | Day-by-day record for any range |
-| Health analytics | Adherence rate, per-medicine breakdown, weekday patterns, streaks |
-| Refill reminders | Pill counting with a configurable low-stock threshold |
-| Caregiver / doctor access | Share your record by email, view-only or editable |
-| Emergency contacts | Configured here; delivery needs SMTP (below) |
-
----
-
-## Optional extras
-
-Each one is already coded and stays switched off until you add credentials to
-`server/.env`. Nothing breaks while they are off — Settings shows you which are
-active.
-
-### Prescription scanning (needs a vision model API key)
-
-Photograph a prescription and the app reads it and proposes a schedule — you
-review and edit every line before anything is saved. The model reads the image
-directly, so there is no separate OCR step.
-
-Two providers are supported. Whichever key you set is used automatically.
-
-**Groq — free tier.** Get a key at [console.groq.com/keys](https://console.groq.com/keys):
+Free, via [Groq](https://console.groq.com/keys). Sign up, create a key, put it
+in `server/.env`:
 
 ```
 GROQ_API_KEY=gsk_...
 ```
 
-**Anthropic — paid, noticeably better on handwriting.** Get a key at
-[console.anthropic.com](https://console.anthropic.com); a scan costs a fraction
-of a cent:
+Restart the server — startup should say `AI prescriptions : on (groq: ...)`.
+Then use **Medicines → Scan prescription**.
 
-```
-ANTHROPIC_API_KEY=sk-ant-...
-```
+**Two honest caveats.**
 
-Restart the server after editing `.env`. The startup line tells you which is live:
+1. **The free tier allows roughly one scan per minute** (8,000 tokens/minute).
+   A second scan straight after the first is told to wait; the app retries once
+   automatically.
+2. **Handwriting is genuinely hard to read.** Nothing is ever saved
+   automatically — the app shows what it found, marks a confidence level per
+   medicine, lists anything it guessed, and waits for your approval.
+   **Always check doses against the paper.**
 
-```
-AI prescriptions   : on (groq)
-```
+If Groq retires the model and scanning breaks, set `GROQ_MODEL` in
+`server/.env` to a current vision model from
+[the Groq docs](https://console.groq.com/docs/vision).
 
-**If Groq reports the model is unavailable**, they have rotated their line-up.
-Pick a current vision model from
-[console.groq.com/docs/vision](https://console.groq.com/docs/vision) and set it:
+For much better handwriting accuracy, add a paid
+[Anthropic](https://console.anthropic.com) key as `ANTHROPIC_API_KEY` and set
+`AI_PROVIDER=anthropic`. Everything else works identically.
 
-```
-GROQ_MODEL=some-current-vision-model
-```
+---
 
-Nothing else in the app depends on this — without a key the Scan screen explains
-it is off and points you at manual entry.
+## Optional: emergency contact emails
 
-> Free models are meaningfully worse at handwriting than paid ones. The review
-> step exists for exactly this reason: check every dose against the paper before
-> tapping Add. For messy handwriting, the Anthropic key is worth the fraction of
-> a cent.
-
-### Emergency contact emails (needs any SMTP account)
-
-Alerts your emergency contacts when you miss several doses in a row. A free
-Gmail *app password* is enough:
+Any SMTP account works. With a Gmail *app password*:
 
 ```
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=you@gmail.com
 SMTP_PASS=your-16-character-app-password
-SMTP_FROM=MedRemind <you@gmail.com>
 ```
 
-### Emergency contact SMS (needs a paid Twilio account)
-
-```
-TWILIO_ACCOUNT_SID=
-TWILIO_AUTH_TOKEN=
-TWILIO_FROM=+15551234567
-```
-
-Until these are set, SMS sends are logged to the console instead, so the
-escalation flow stays testable.
+Without this the app still tracks missed doses — it just cannot email anyone.
 
 ---
 
-## How it fits together
+## Putting it online
+
+Two halves: the app on Firebase Hosting, the API on Render. Both free.
+
+### 1. Deploy the API (Render)
+
+1. Push this project to GitHub
+2. [render.com](https://render.com) → sign up → **New → Blueprint** → pick your repo
+3. Render reads `render.yaml` and prompts for the secrets. Fill in:
+   - `FIREBASE_SERVICE_ACCOUNT` — the same one-line JSON
+   - `FIREBASE_PROJECT_ID`
+   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`
+   - `GROQ_API_KEY` (optional)
+   - leave `ALLOWED_ORIGINS` blank for now
+4. Deploy, then copy the URL, e.g. `https://medremind-api.onrender.com`
+5. Copy the generated `CRON_SECRET` from Render's **Environment** tab
+
+### 2. Deploy the app (Firebase Hosting)
 
 ```
-client/                 React 19 + Vite, installable PWA
-  public/sw.js          Service worker: push, notification buttons, voice relay
-  src/pages/            One file per screen
-  src/api.js            Fetch wrapper, auth token, push subscription
-  src/voice.js          Speech synthesis
-
-server/                 Express 5 + SQLite (better-sqlite3)
-  src/lib/db.js         Schema (created on first run)
-  src/lib/doses.js      Turns schedules into dated doses; adherence maths
-  src/lib/scheduler.js  Cron tick — fires reminders, refills, escalations
-  src/lib/push.js       Web Push delivery
-  src/lib/prescription.js  Claude vision → structured schedule
-  src/routes/           API endpoints
-  data.sqlite           Your data (created on first run)
+npm install -g firebase-tools
+firebase login
 ```
 
-### Two design decisions worth knowing
+Put the Render URL in `client/.env`:
 
-**Doses are derived, not stored.** There is no table of future doses. A dose is
+```
+VITE_API_URL=https://medremind-api.onrender.com
+```
+
+Then from the project folder:
+
+```
+cd client
+npm run build
+cd ..
+firebase deploy --only hosting,firestore:rules
+```
+
+It prints your live URL, e.g. `https://medremind-xxxxx.web.app`.
+
+**Two things to finish, or sign-in will fail:**
+
+1. In Render, set `ALLOWED_ORIGINS` to that URL and redeploy — this stops other
+   websites calling your API.
+2. Firebase Console → **Authentication → Settings → Authorised domains** → add
+   your `.web.app` domain, or Google sign-in is refused.
+
+### 3. Keep reminders firing
+
+Render's free plan sleeps after 15 idle minutes, so an external ping both wakes
+it and drives reminders.
+
+1. [cron-job.org](https://cron-job.org) → sign up → **Create cronjob**
+2. URL: `https://medremind-api.onrender.com/api/tick?key=YOUR_CRON_SECRET`
+3. Schedule: **every minute** → Save
+
+Visit that URL once yourself — you should see `{"ok":true,...}`.
+
+> **Reality check:** a sleeping free instance takes ~30 seconds to wake, so a
+> reminder can arrive slightly late. If punctual reminders matter more than ₹0,
+> Render's paid tier removes the sleeping.
+
+---
+
+## Installing it on a phone
+
+Open your live URL on the phone.
+
+- **Android/Chrome:** menu → *Add to Home screen*
+- **iPhone/Safari:** Share → *Add to Home Screen* — **required**; iOS refuses
+  notifications to a plain browser tab
+
+Then **Settings → Reminder notifications → Turn on → Send a test notification**.
+
+---
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| **Patient** | Own medicines, reminders and history; can share their record |
+| **Caregiver** | Whatever a patient granted them, optionally including edits |
+| **Doctor** | Same, plus a compact adherence report per patient |
+| **Admin** | Manage every account and role; adherence across all patients |
+
+Roles are picked at sign-up and changeable by an admin under **Settings →
+Administration**. The first account created is automatically an admin, and the
+system refuses to demote or deactivate the last one.
+
+---
+
+## Project layout
+
+```
+client/                    React app (Firebase Hosting)
+  src/firebase.js          Auth setup and sign-in helpers
+  src/api.js               Talks to the API, attaches the ID token
+  src/pages/               One file per screen
+  public/sw.js             Service worker: notifications, Taken/Skip buttons
+
+server/                    API (Render)
+  src/lib/firestore.js     Firebase Admin setup
+  src/lib/store.js         Every database read and write
+  src/lib/doses.js         Which doses are due; adherence maths
+  src/lib/scheduler.js     What one reminder tick does
+  src/lib/prescription.js  Groq / Anthropic prescription reading
+  src/routes/              HTTP endpoints
+
+firestore.rules            Denies direct browser access, deliberately
+firebase.json              Hosting config
+render.yaml                API deployment config
+```
+
+### Three design decisions worth knowing
+
+**Doses are derived, not stored.** There is no table of future doses — a dose is
 computed from its schedule when you ask for a day. Editing a medicine takes
-effect immediately, and there is no backfill job to run.
+effect immediately and there is no backfill job.
 
-**Dates are the patient's local calendar day.** The server stores `YYYY-MM-DD`
-strings in the user's timezone rather than timestamps, so a dose belongs to the
-day the patient thinks it does regardless of where the server is.
+**Dates are the patient's local calendar day.** Dates are stored as `YYYY-MM-DD`
+in the user's timezone rather than as timestamps, so an 8 AM dose belongs to the
+day the patient thinks it does, wherever the server happens to be.
 
----
-
-## API
-
-All routes are under `/api`. Authenticated routes take
-`Authorization: Bearer <token>`.
-
-Add `?patientId=N` to the medicine and dose routes to act on someone who has
-granted you access. Writes additionally require edit permission on that link.
-
-| Method | Route | Purpose |
-|---|---|---|
-| `POST` | `/auth/register`, `/auth/login` | Accounts |
-| `GET PATCH` | `/auth/me` | Profile, timezone, voice preference |
-| `GET POST PUT DELETE` | `/medicines`, `/medicines/:id` | Medicines and their schedules |
-| `POST` | `/medicines/:id/refill` | Top up the pill count |
-| `GET` | `/doses/today` | Dashboard |
-| `POST DELETE` | `/doses/log` | Mark taken/skipped, or undo |
-| `GET` | `/doses/history`, `/doses/analytics` | History and adherence |
-| `GET POST` | `/push/*` | VAPID key, subscribe, test |
-| `GET POST DELETE` | `/care/*` | Caregivers, patients, reports, contacts |
-| `POST` | `/prescription/scan`, `/prescription/confirm` | AI scan, then save what you approved |
-| `GET` | `/health` | Which optional features are switched on |
+**Logging a dose is idempotent.** A dose log's document id is derived from its
+slot, so tapping *Taken* twice — or from two devices — can never double-count
+the pill stock.
 
 ---
 
-## Before deploying this anywhere real
+## Troubleshooting
 
-- Set a strong `JWT_SECRET` — the committed one is a development placeholder.
-- Generate fresh VAPID keys with `npm run genvapid`.
-- Serve over HTTPS. Service workers and push require it.
-- Add rate limiting on `/auth/login` and `/auth/register`.
-- Back up `server/data.sqlite`, or move to Postgres if you expect real load.
-- Consider whether you are handling health data under HIPAA/GDPR and what that
-  obliges you to do.
+| Symptom | Cause |
+|---|---|
+| *"Firebase is not configured yet"* | `client/.env` empty, or you didn't restart `npm run dev` after editing it |
+| *"This server has no Firebase credentials"* | `FIREBASE_SERVICE_ACCOUNT` missing or not valid one-line JSON |
+| Google sign-in fails on the live site | Add your `.web.app` domain under Authentication → Settings → Authorised domains |
+| *"Could not reach the server"* | Render is waking up — wait ~30s. Otherwise check `VITE_API_URL` |
+| Notifications never arrive | Check the cron job is firing; confirm VAPID keys are set on Render; on iPhone confirm the app is on the Home Screen |
+| Scanning says *"about one scan per minute"* | Groq's free limit — wait a minute |
+| PowerShell *"running scripts is disabled"* | Use `npm.cmd` instead of `npm` |
 
 ---
 
 ## A note on scope
 
-MedRemind helps you keep track of medicines that have already been prescribed to
-you. It does not give medical advice, adjust doses, or suggest treatments. The
-prescription scanner is a typing aid — it can misread handwriting, which is why
-nothing it produces is saved until you have reviewed it.
+MedRemind helps you keep track of medicines you have **already been
+prescribed**. It gives no medical advice, and the prescription scanner is a
+typing aid, not a pharmacist — it can misread handwriting, which is exactly why
+nothing it produces is saved until you have reviewed it. Always follow your
+doctor and the printed prescription.

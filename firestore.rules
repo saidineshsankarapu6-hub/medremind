@@ -1,0 +1,19 @@
+rules_version = '2';
+
+/*
+ * All reads and writes go through the MedRemind API, which authenticates every
+ * request with the Firebase Admin SDK. The Admin SDK bypasses these rules by
+ * design, so denying everything here is not a restriction on the app — it is
+ * the guarantee that no browser can reach medical records directly, whatever
+ * an attacker does with the public Firebase config.
+ *
+ * If you ever move a feature to talk to Firestore straight from the browser,
+ * you must write real rules for that path first. Do not relax this wholesale.
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

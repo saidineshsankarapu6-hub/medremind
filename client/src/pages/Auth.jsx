@@ -1,13 +1,22 @@
 import { useState } from 'react';
-import { api } from '../api.js';
-import { ErrorBox } from '../components/Ui.jsx';
+import {
+  firebaseConfigured, friendlyAuthError, resetPassword,
+  signInWithEmail, signInWithGoogle, signUpWithEmail,
+} from '../firebase.js';
+import { Card, ErrorBox } from '../components/Ui.jsx';
 
 const BROWSER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-export default function Auth({ onAuthed }) {
+/**
+ * Firebase owns sign-in. This screen only collects credentials; the profile
+ * (name, role, timezone) is created by the API on the first authenticated
+ * request, using the hints stashed here.
+ */
+export default function Auth({ onSignedIn }) {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'patient' });
   const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const isRegister = mode === 'register';
@@ -16,24 +25,84 @@ export default function Auth({ onAuthed }) {
     return (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
   }
 
+  /** Signup details the API needs on the very first call after sign-in. */
+  function stashHints(name) {
+    onSignedIn?.({ name: name || form.name, role: form.role, timezone: BROWSER_TZ });
+  }
+
   async function submit(e) {
     e.preventDefault();
     setError(null);
+    setNote(null);
     setBusy(true);
     try {
-      const body = isRegister
-        ? { ...form, timezone: BROWSER_TZ }
-        : { email: form.email, password: form.password };
-      const { token, user } = await api(isRegister ? '/auth/register' : '/auth/login', {
-        method: 'POST',
-        body,
-      });
-      onAuthed(token, user);
+      if (isRegister) {
+        if (!form.name.trim()) throw new Error('Please enter your name.');
+        stashHints(form.name);
+        await signUpWithEmail(form);
+      } else {
+        stashHints();
+        await signInWithEmail(form);
+      }
+      // App.jsx picks up the auth state change from here.
     } catch (err) {
-      setError(err);
+      setError(friendlyAuthError(err));
+      setBusy(false);
+    }
+  }
+
+  async function google() {
+    setError(null);
+    setNote(null);
+    setBusy(true);
+    try {
+      stashHints();
+      await signInWithGoogle();
+    } catch (err) {
+      setError(friendlyAuthError(err));
+      setBusy(false);
+    }
+  }
+
+  async function forgot() {
+    if (!form.email.trim()) {
+      setError('Enter your email address first, then tap "Forgot password".');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await resetPassword(form.email);
+      setNote(`Password reset link sent to ${form.email}. Check your inbox.`);
+    } catch (err) {
+      setError(friendlyAuthError(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!firebaseConfigured) {
+    return (
+      <div className="auth">
+        <div className="auth-head">
+          <div className="splash-mark" aria-hidden="true" />
+          <h1>MedRemind</h1>
+        </div>
+        <Card>
+          <h3>Firebase is not configured yet</h3>
+          <p className="muted">
+            Create <code>client/.env</code> with your Firebase web config, then restart
+            <code> npm run dev</code>. The README has click-by-click steps.
+          </p>
+          <pre className="config-sample">{`VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project
+VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...`}</pre>
+        </Card>
+      </div>
+    );
   }
 
   return (
@@ -44,66 +113,96 @@ export default function Auth({ onAuthed }) {
         <p>Never miss a dose.</p>
       </div>
 
-      <form className="card auth-card" onSubmit={submit}>
+      <Card className="auth-card">
         <div className="segmented" role="tablist">
           <button
             type="button" role="tab" aria-selected={!isRegister}
             className={!isRegister ? 'active' : ''}
-            onClick={() => { setMode('login'); setError(null); }}
+            onClick={() => { setMode('login'); setError(null); setNote(null); }}
           >
             Sign in
           </button>
           <button
             type="button" role="tab" aria-selected={isRegister}
             className={isRegister ? 'active' : ''}
-            onClick={() => { setMode('register'); setError(null); }}
+            onClick={() => { setMode('register'); setError(null); setNote(null); }}
           >
             Create account
           </button>
         </div>
 
         <ErrorBox error={error} />
+        {note && <div className="alert info">{note}</div>}
 
-        {isRegister && (
-          <label>
-            Full name
-            <input value={form.name} onChange={update('name')} required autoComplete="name" placeholder="Asha Patel" />
-          </label>
-        )}
-
-        <label>
-          Email
-          <input type="email" value={form.email} onChange={update('email')} required autoComplete="email" placeholder="you@example.com" />
-        </label>
-
-        <label>
-          Password
-          <input
-            type="password" value={form.password} onChange={update('password')} required
-            minLength={isRegister ? 8 : undefined}
-            autoComplete={isRegister ? 'new-password' : 'current-password'}
-            placeholder={isRegister ? 'At least 8 characters' : ''}
-          />
-        </label>
-
-        {isRegister && (
-          <>
-            <label>
-              I am a
-              <select value={form.role} onChange={update('role')}>
-                <option value="patient">Patient — I take the medicines</option>
-                <option value="caregiver">Caregiver — I look after someone</option>
-                <option value="doctor">Doctor — I review patients</option>
-              </select>
-            </label>
-            <p className="hint">Reminders use your timezone: {BROWSER_TZ}</p>
-          </>
-        )}
-
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? 'Please wait…' : isRegister ? 'Create account' : 'Sign in'}
+        <button type="button" className="ghost google" disabled={busy} onClick={google}>
+          <GoogleMark />
+          Continue with Google
         </button>
-      </form>
+
+        <div className="divider"><span>or</span></div>
+
+        <form onSubmit={submit}>
+          {isRegister && (
+            <label>
+              Full name
+              <input value={form.name} onChange={update('name')} required autoComplete="name" placeholder="Asha Patel" />
+            </label>
+          )}
+
+          <label>
+            Email
+            <input
+              type="email" value={form.email} onChange={update('email')} required
+              autoComplete="email" placeholder="you@example.com"
+            />
+          </label>
+
+          <label>
+            Password
+            <input
+              type="password" value={form.password} onChange={update('password')} required
+              minLength={isRegister ? 6 : undefined}
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
+              placeholder={isRegister ? 'At least 6 characters' : ''}
+            />
+          </label>
+
+          {isRegister && (
+            <>
+              <label>
+                I am a
+                <select value={form.role} onChange={update('role')}>
+                  <option value="patient">Patient — I take the medicines</option>
+                  <option value="caregiver">Caregiver — I look after someone</option>
+                  <option value="doctor">Doctor — I review patients</option>
+                </select>
+              </label>
+              <p className="hint">Reminders use your timezone: {BROWSER_TZ}</p>
+            </>
+          )}
+
+          <button className="primary" type="submit" disabled={busy}>
+            {busy ? 'Please wait…' : isRegister ? 'Create account' : 'Sign in'}
+          </button>
+        </form>
+
+        {!isRegister && (
+          <button type="button" className="linklike" disabled={busy} onClick={forgot}>
+            Forgot password?
+          </button>
+        )}
+      </Card>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.6 30.2 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.8 6.1C12.3 13.2 17.6 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9.1h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.2 5.6c4.2-3.9 6.6-9.6 6.6-17z" />
+      <path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-2.9-.8-4.7s.3-3.3.8-4.7l-7.8-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.8-6.1z" />
+      <path fill="#34A853" d="M24 48c6.2 0 11.5-2.1 15.3-5.6l-7.2-5.6c-2 1.4-4.6 2.2-8.1 2.2-6.4 0-11.7-3.7-13.6-9.3l-7.8 6.1C6.5 42.6 14.6 48 24 48z" />
+    </svg>
   );
 }

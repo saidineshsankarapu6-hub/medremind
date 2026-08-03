@@ -1,17 +1,15 @@
-const TOKEN_KEY = 'medremind.token';
+import { idToken, signOut } from './firebase.js';
 
-export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
-}
+/*
+ * All API calls go through here so that:
+ *   - every request carries a fresh Firebase ID token
+ *   - a 401 anywhere signs the user out once, rather than each screen
+ *     inventing its own handling
+ */
 
-export function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
-  // Keep the service worker's copy in sync so notification buttons keep working.
-  navigator.serviceWorker?.ready
-    .then((reg) => reg.active?.postMessage(token ? { type: 'SET_TOKEN', token } : { type: 'CLEAR_TOKEN' }))
-    .catch(() => {});
-}
+// Empty in development (Vite proxies /api); set to the Render URL for the
+// deployed build.
+const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -20,33 +18,46 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * All requests go through here so a 401 anywhere logs the user out once,
- * rather than each screen inventing its own handling.
- */
-export async function api(path, { method = 'GET', body, raw, patientId } = {}) {
-  const token = getToken();
-  const url = `/api${path}${patientId ? `${path.includes('?') ? '&' : '?'}patientId=${patientId}` : ''}`;
+export async function api(path, { method = 'GET', body, raw, patientId, signupHints } = {}) {
+  const token = await idToken();
+  const sep = path.includes('?') ? '&' : '?';
+  const url = `${BASE}/api${path}${patientId ? `${sep}patientId=${encodeURIComponent(patientId)}` : ''}`;
 
-  const res = await fetch(url, {
-    method,
-    headers: {
-      ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: raw ? body : body ? JSON.stringify(body) : undefined,
-  });
+  const headers = {
+    ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  // Only sent on the first call after sign-up, so the server can create the
+  // profile with the right name and role.
+  if (signupHints) {
+    if (signupHints.name) headers['x-signup-name'] = signupHints.name;
+    if (signupHints.role) headers['x-signup-role'] = signupHints.role;
+    if (signupHints.timezone) headers['x-timezone'] = signupHints.timezone;
+  }
+
+  let res;
+  try {
+    res = await fetch(url, { method, headers, body: raw ? body : body ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new ApiError(
+      BASE
+        ? 'Could not reach the server. It may be waking up — try again in a few seconds.'
+        : 'Could not reach the server. Is it running?',
+      0,
+    );
+  }
 
   let json = {};
   try {
     json = await res.json();
   } catch {
-    // Non-JSON error page; fall through to the status-based message below.
+    // Non-JSON response; fall through to the status-based message.
   }
 
   if (!res.ok) {
     if (res.status === 401) {
-      setToken(null);
+      await signOut().catch(() => {});
       window.dispatchEvent(new CustomEvent('medremind:signed-out'));
     }
     throw new ApiError(json.error || `Request failed (${res.status})`, res.status);
@@ -59,8 +70,8 @@ export async function api(path, { method = 'GET', body, raw, patientId } = {}) {
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = atob(base64);
-  return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+  const raw = atob(base64);
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
 export function pushSupported() {
@@ -69,7 +80,9 @@ export function pushSupported() {
 
 export async function enablePush() {
   if (!pushSupported()) {
-    throw new Error('This browser does not support push notifications. On iPhone, add the app to your Home Screen first.');
+    throw new Error(
+      'This browser does not support push notifications. On iPhone, add the app to your Home Screen first.',
+    );
   }
 
   const permission = await Notification.requestPermission();
@@ -91,7 +104,7 @@ export async function enablePush() {
   }
 
   await api('/push/subscribe', { method: 'POST', body: subscription.toJSON() });
-  registration.active?.postMessage({ type: 'SET_TOKEN', token: getToken() });
+  await syncServiceWorker();
   return true;
 }
 
@@ -108,4 +121,17 @@ export async function pushStatus() {
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.getSubscription();
   return { supported: true, subscribed: !!subscription, permission: Notification.permission };
+}
+
+/**
+ * Hand the service worker a token and the API base so its notification action
+ * buttons ("Taken" / "Skip") can call the API without opening the app.
+ */
+export async function syncServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const token = await idToken();
+  const registration = await navigator.serviceWorker.ready.catch(() => null);
+  registration?.active?.postMessage(
+    token ? { type: 'SET_AUTH', token, apiBase: BASE } : { type: 'CLEAR_AUTH' },
+  );
 }

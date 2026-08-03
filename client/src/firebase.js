@@ -1,0 +1,97 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  setPersistence,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  signOut as fbSignOut,
+  sendPasswordResetEmail,
+  updateProfile,
+  onIdTokenChanged,
+} from 'firebase/auth';
+
+/*
+ * Firebase config is public by design — it identifies the project, it does not
+ * grant access. Access is controlled by Firebase Auth and by this project's
+ * API, which verifies every ID token server-side.
+ *
+ * Values come from client/.env (Vite exposes VITE_* to the browser).
+ */
+const config = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+export const firebaseConfigured = Boolean(config.apiKey && config.projectId);
+
+const app = firebaseConfigured ? initializeApp(config) : null;
+export const auth = firebaseConfigured ? getAuth(app) : null;
+
+// Keep the session across restarts — a reminder app the user must log into
+// every morning is a reminder app they stop using.
+if (auth) setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+/* ---------- Sign-in ---------- */
+
+export async function signUpWithEmail({ email, password, name }) {
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (name) await updateProfile(cred.user, { displayName: name });
+  return cred.user;
+}
+
+export async function signInWithEmail({ email, password }) {
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  return cred.user;
+}
+
+export async function signInWithGoogle() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  return cred.user;
+}
+
+export async function resetPassword(email) {
+  await sendPasswordResetEmail(auth, email);
+}
+
+export function signOut() {
+  return fbSignOut(auth);
+}
+
+export function watchAuth(callback) {
+  return onIdTokenChanged(auth, callback);
+}
+
+/** Fresh ID token for API calls. The SDK refreshes it automatically. */
+export async function idToken() {
+  return auth?.currentUser ? auth.currentUser.getIdToken() : null;
+}
+
+/** Firebase error codes are not user-facing text. Translate the common ones. */
+export function friendlyAuthError(err) {
+  const code = err?.code ?? '';
+  const map = {
+    'auth/invalid-email': 'That email address does not look valid.',
+    'auth/user-disabled': 'This account has been deactivated. Contact your administrator.',
+    'auth/user-not-found': 'No account uses that email address.',
+    'auth/wrong-password': 'Incorrect email or password.',
+    'auth/invalid-credential': 'Incorrect email or password.',
+    'auth/email-already-in-use': 'An account with that email already exists. Try signing in instead.',
+    'auth/weak-password': 'Password must be at least 6 characters.',
+    'auth/popup-closed-by-user': 'The Google sign-in window was closed before finishing.',
+    'auth/popup-blocked': 'Your browser blocked the sign-in popup. Allow popups and try again.',
+    'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection.',
+    'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
+    'auth/operation-not-allowed':
+      'That sign-in method is switched off in your Firebase project. Enable it under Authentication > Sign-in method.',
+  };
+  return map[code] ?? err?.message ?? 'Sign-in failed. Please try again.';
+}

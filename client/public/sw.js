@@ -1,33 +1,40 @@
 /* MedRemind service worker: push reminders + one-tap Taken/Skip. */
 
-const TOKEN_CACHE = 'medremind-auth';
-const TOKEN_KEY = '/__auth_token';
+const AUTH_CACHE = 'medremind-auth';
+const AUTH_KEY = '/__auth';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 /**
- * The page hands us its JWT so notification action buttons can log a dose
- * without opening the app. Stored in the Cache API because a service worker
- * is killed between pushes and loses any in-memory state.
+ * The page hands us a Firebase ID token and the API base so the notification
+ * action buttons can log a dose without opening the app. Stored in the Cache
+ * API because a service worker is killed between pushes and loses any state.
  */
 self.addEventListener('message', (event) => {
-  if (event.data?.type === 'SET_TOKEN') {
+  const { type, token, apiBase } = event.data ?? {};
+  if (type === 'SET_AUTH') {
     event.waitUntil(
-      caches.open(TOKEN_CACHE).then((cache) =>
-        cache.put(TOKEN_KEY, new Response(event.data.token ?? '')),
+      caches.open(AUTH_CACHE).then((cache) =>
+        cache.put(AUTH_KEY, new Response(JSON.stringify({ token, apiBase: apiBase ?? '' }))),
       ),
     );
   }
-  if (event.data?.type === 'CLEAR_TOKEN') {
-    event.waitUntil(caches.open(TOKEN_CACHE).then((cache) => cache.delete(TOKEN_KEY)));
+  if (type === 'CLEAR_AUTH') {
+    event.waitUntil(caches.open(AUTH_CACHE).then((cache) => cache.delete(AUTH_KEY)));
   }
 });
 
-async function getToken() {
-  const cache = await caches.open(TOKEN_CACHE);
-  const res = await cache.match(TOKEN_KEY);
-  return res ? (await res.text()) || null : null;
+async function getAuth() {
+  const cache = await caches.open(AUTH_CACHE);
+  const res = await cache.match(AUTH_KEY);
+  if (!res) return null;
+  try {
+    const parsed = await res.json();
+    return parsed?.token ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 self.addEventListener('push', (event) => {
@@ -51,19 +58,16 @@ self.addEventListener('push', (event) => {
     vibrate: [200, 100, 200],
     data: payload,
     actions: isDose
-      ? [
-          { action: 'taken', title: 'Taken' },
-          { action: 'skip', title: 'Skip' },
-        ]
+      ? [{ action: 'taken', title: 'Taken' }, { action: 'skip', title: 'Skip' }]
       : [],
   };
 
   event.waitUntil((async () => {
     await self.registration.showNotification(payload.title || 'MedRemind', options);
-    // Speech synthesis is not available in a worker, so ask any open tab to
-    // speak it. If the app is closed the page speaks it on next open instead.
-    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of clientList) client.postMessage({ type: 'PUSH', payload });
+    // Speech synthesis is unavailable in a worker, so ask any open tab to speak
+    // it. With the app closed, the page speaks it on next open instead.
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) client.postMessage({ type: 'PUSH', payload });
   })());
 });
 
@@ -76,10 +80,10 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // Plain tap: focus the app (or open it) on the dashboard.
+  // Plain tap: focus the app, or open it.
   event.waitUntil((async () => {
-    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of clientList) {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) {
       if ('focus' in client) {
         client.postMessage({ type: 'OPEN_DOSE', payload });
         return client.focus();
@@ -90,17 +94,28 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 async function logDose(payload, status) {
-  const token = await getToken();
-  if (!token) {
-    // Not signed in on this device any more - fall back to opening the app.
+  const auth = await getAuth();
+  if (!auth) {
+    // Not signed in on this device any more — fall back to opening the app.
     return self.clients.openWindow('/');
   }
+
   try {
-    const res = await fetch('/api/doses/log', {
+    const res = await fetch(`${auth.apiBase}/api/doses/log`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
       body: JSON.stringify({ scheduleId: payload.scheduleId, status, date: payload.date }),
     });
+
+    // A Firebase ID token lasts an hour, so a stale one is expected rather than
+    // exceptional — send the user to the app to finish the job.
+    if (res.status === 401) {
+      await self.registration.showNotification('Please open MedRemind', {
+        body: 'Your session needs refreshing before that dose can be recorded.',
+        icon: '/icon-192.png', tag: 'medremind-auth', data: payload,
+      });
+      return undefined;
+    }
     if (!res.ok) throw new Error(`API responded ${res.status}`);
 
     await self.registration.showNotification(
@@ -108,14 +123,14 @@ async function logDose(payload, status) {
       { body: 'Recorded in your history.', icon: '/icon-192.png', tag: 'medremind-ack', silent: true },
     );
 
-    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of clientList) client.postMessage({ type: 'DOSE_LOGGED', payload, status });
-  } catch (err) {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) client.postMessage({ type: 'DOSE_LOGGED', payload, status });
+    return undefined;
+  } catch {
     await self.registration.showNotification('Could not record that dose', {
       body: 'Open MedRemind to mark it manually.',
-      icon: '/icon-192.png',
-      tag: 'medremind-error',
-      data: payload,
+      icon: '/icon-192.png', tag: 'medremind-error', data: payload,
     });
+    return undefined;
   }
 }

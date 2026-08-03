@@ -135,6 +135,18 @@ export default function Settings({ onSignOut }) {
         </div>
       </Card>
 
+      {user.role === 'admin' && (
+        <Card>
+          <div className="setting-row">
+            <div>
+              <h3>Administration</h3>
+              <p className="muted">Manage accounts and roles, and see adherence across all patients.</p>
+            </div>
+            <Link className="ghost button" to="/admin">Open</Link>
+          </div>
+        </Card>
+      )}
+
       {features && (
         <Card>
           <h3>What is switched on</h3>

@@ -1,0 +1,51 @@
+# Render blueprint for the MedRemind API.
+#
+# In the Render dashboard: New > Blueprint, point it at this repository, then
+# fill in the secret values it prompts for. The free plan sleeps after 15
+# minutes of inactivity — the cron-job.org ping described in the README both
+# wakes it and drives reminders.
+services:
+  - type: web
+    name: medremind-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # --- Firebase (required) -------------------------------------------
+      # Paste the whole service-account JSON as one line.
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      # --- Reminder cron (required) --------------------------------------
+      # Any long random string; cron-job.org sends it back as ?key=
+      - key: CRON_SECRET
+        generateValue: true
+      # --- Web push (required for reminders) -----------------------------
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:admin@medremind.local
+      # --- Lock the API to your Firebase Hosting URL ---------------------
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # --- Optional: prescription scanning -------------------------------
+      - key: GROQ_API_KEY
+        sync: false
+      # --- Optional: emergency contact email ------------------------------
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
