@@ -26,6 +26,10 @@ export async function api(path, { method = 'GET', body, raw, patientId, signupHi
   const headers = {
     ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    // Sent on every call so the profile's timezone cannot silently drift out
+    // of step with the device — a wrong timezone schedules doses at the wrong
+    // hour and looks perfectly fine in the UI.
+    'x-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   };
 
   // Only sent on the first call after sign-up, so the server can create the
@@ -116,11 +120,75 @@ export async function disablePush() {
   await subscription.unsubscribe();
 }
 
+/**
+ * True subscription state.
+ *
+ * The browser having a subscription is not the same as the server having
+ * stored it — they drift apart if the account is recreated or the database is
+ * cleared, leaving the UI claiming reminders are on while nothing can be
+ * delivered. So we check both, and silently re-register when only the browser
+ * has one.
+ */
 export async function pushStatus() {
   if (!pushSupported()) return { supported: false, subscribed: false, permission: 'unsupported' };
+
   const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.getSubscription();
-  return { supported: true, subscribed: !!subscription, permission: Notification.permission };
+  let subscription = await registration.pushManager.getSubscription();
+
+  let devices = 0;
+  try {
+    ({ devices } = await api('/push/status'));
+  } catch {
+    // Server unreachable — fall back to what the browser knows.
+    return { supported: true, subscribed: !!subscription, permission: Notification.permission, unverified: true };
+  }
+
+  if (subscription && devices === 0 && Notification.permission === 'granted') {
+    try {
+      await api('/push/subscribe', { method: 'POST', body: subscription.toJSON() });
+      await syncServiceWorker();
+      devices = 1;
+    } catch {
+      // Re-registering failed; report honestly rather than pretending it's on.
+      subscription = null;
+    }
+  }
+
+  return {
+    supported: true,
+    subscribed: Boolean(subscription) && devices > 0,
+    devices,
+    permission: Notification.permission,
+  };
+}
+
+/**
+ * Bind this browser's push subscription to whoever is signed in now.
+ *
+ * Called on every sign-in, because a browser has exactly one push
+ * subscription but can be used by more than one account, and because the
+ * server's copy can go stale (subscriptions expire; accounts get recreated).
+ * Without this, reminders only start working if the user happens to visit
+ * Settings — which is not a reasonable thing to expect them to know.
+ *
+ * Silent by design: it never prompts. If the user has not granted permission
+ * yet, that is a decision for the Settings screen to ask about.
+ */
+export async function ensurePushRegistration() {
+  if (!pushSupported() || Notification.permission !== 'granted') return { registered: false };
+
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (!subscription) return { registered: false };
+
+    await api('/push/subscribe', { method: 'POST', body: subscription.toJSON() });
+    await syncServiceWorker();
+    return { registered: true };
+  } catch {
+    // Never block sign-in on this; Settings reports the true state.
+    return { registered: false };
+  }
 }
 
 /**

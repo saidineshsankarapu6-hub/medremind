@@ -2,6 +2,7 @@ import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
   careLinks, reminderSends, doseLogId, FieldValue,
 } from './firestore.js';
+import { invalidate as invalidateScheduleCache } from './schedulecache.js';
 
 /*
  * Every read and write goes through here. Routes never touch Firestore
@@ -68,7 +69,10 @@ export async function updateUser(uid, patch) {
   if (patch.name !== undefined) clean.name = String(patch.name).trim();
   if (patch.timezone !== undefined) clean.timezone = patch.timezone;
   if (patch.voiceEnabled !== undefined) clean.voiceEnabled = Boolean(patch.voiceEnabled);
-  if (Object.keys(clean).length) await userDoc(uid).update(clean);
+  if (Object.keys(clean).length) {
+    await userDoc(uid).update(clean);
+    invalidateScheduleCache();  // timezone shifts every reminder time
+  }
   return getUser(uid);
 }
 
@@ -83,6 +87,7 @@ export async function setDisabled(uid, disabled) {
   await userDoc(uid).update({ disabled: Boolean(disabled) });
   // Also lock the Firebase account so existing tokens stop working.
   await auth.updateUser(uid, { disabled: Boolean(disabled) }).catch(() => {});
+  invalidateScheduleCache();
   return getUser(uid);
 }
 
@@ -94,6 +99,18 @@ export async function listUsers({ limit = 200 } = {}) {
 export async function listPatients() {
   const snap = await users().where('role', '==', 'patient').limit(500).get();
   return snap.docs.map(toUser);
+}
+
+/**
+ * Everyone who might need a reminder.
+ *
+ * Deliberately not filtered by role: a doctor, caregiver or admin takes their
+ * own medicines too, and role describes what someone may do in the app, not
+ * whether they are being treated.
+ */
+export async function listUsersForReminders() {
+  const snap = await users().limit(1000).get();
+  return snap.docs.map(toUser).filter((u) => !u.disabled);
 }
 
 /* ------------------------------------------------------------------ *
@@ -145,21 +162,50 @@ function withScheduleIds(input, existing = []) {
   }));
 }
 
+/*
+ * Empty fields are not written.
+ *
+ * Firestore charges for the field name on every document, so storing
+ * `instructions: null` on a medicine nobody wrote instructions for costs the
+ * same as storing a real value. Omitting them cuts a typical medicine by
+ * roughly 15%. toMedicine() already defaults every optional field on read, so
+ * an absent field and a null one are indistinguishable to the rest of the app.
+ */
+function medicineFields(data, existing = null) {
+  const out = {
+    name: data.name.trim(),
+    startDate: data.startDate ?? existing?.startDate,
+    active: data.active !== false,
+    refillThreshold: data.refillThreshold ?? 5,
+    schedules: withScheduleIds(data.schedules, existing?.schedules ?? []),
+  };
+
+  const optional = {
+    dosage: data.dosage,
+    form: data.form,
+    instructions: data.instructions,
+    endDate: data.endDate,
+    stockCount: data.stockCount,
+  };
+
+  for (const [key, value] of Object.entries(optional)) {
+    const empty = value === null || value === undefined || value === '';
+    if (!empty) out[key] = value;
+    // On an update the field may already exist and now be cleared, so it has
+    // to be actively removed rather than simply left out of the payload.
+    else if (existing) out[key] = FieldValue.delete();
+  }
+
+  return out;
+}
+
 export async function createMedicine(uid, data) {
   const ref = medicines(uid).doc();
   await ref.set({
-    name: data.name.trim(),
-    dosage: data.dosage ?? null,
-    form: data.form ?? null,
-    instructions: data.instructions ?? null,
-    startDate: data.startDate,
-    endDate: data.endDate ?? null,
-    active: true,
-    stockCount: data.stockCount ?? null,
-    refillThreshold: data.refillThreshold ?? 5,
-    schedules: withScheduleIds(data.schedules),
+    ...medicineFields(data),
     createdAt: FieldValue.serverTimestamp(),
   });
+  invalidateScheduleCache();
   return getMedicine(uid, ref.id);
 }
 
@@ -167,18 +213,8 @@ export async function updateMedicine(uid, id, data) {
   const existing = await getMedicine(uid, id);
   if (!existing) return null;
 
-  await medicines(uid).doc(id).update({
-    name: data.name.trim(),
-    dosage: data.dosage ?? null,
-    form: data.form ?? null,
-    instructions: data.instructions ?? null,
-    startDate: data.startDate ?? existing.startDate,
-    endDate: data.endDate ?? null,
-    active: data.active !== false,
-    stockCount: data.stockCount ?? null,
-    refillThreshold: data.refillThreshold ?? 5,
-    schedules: withScheduleIds(data.schedules, existing.schedules),
-  });
+  await medicines(uid).doc(id).update(medicineFields(data, existing));
+  invalidateScheduleCache();
   return getMedicine(uid, id);
 }
 
@@ -190,14 +226,17 @@ export async function deleteMedicine(uid, id, { hard = false } = {}) {
     logs.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(medicines(uid).doc(id));
     await batch.commit();
+    invalidateScheduleCache();
     return { deleted: true, hard: true };
   }
   await medicines(uid).doc(id).update({ active: false });
+  invalidateScheduleCache();
   return { deleted: true, hard: false };
 }
 
 export async function addStock(uid, id, amount) {
   await medicines(uid).doc(id).update({ stockCount: FieldValue.increment(amount) });
+  invalidateScheduleCache();  // refill clears the low-stock warning
   // Let the refill reminder fire again next time stock runs low.
   const sends = await reminderSends().where('uid', '==', uid).where('medicineId', '==', id)
     .where('kind', '==', 'refill').get();
@@ -379,15 +418,40 @@ function subId(endpoint) {
   return `s${(h >>> 0).toString(36)}`;
 }
 
+/**
+ * Bind a device to this account, and only this account.
+ *
+ * A browser has exactly one push subscription, but several people may sign in
+ * on the same machine — a shared family tablet, or a carer using a patient's
+ * laptop. If the endpoint stayed registered to the previous account too, that
+ * person's reminders would surface on a device someone else is now using,
+ * leaking their medicine names. So claiming a device releases it from whoever
+ * held it before.
+ *
+ * An ownership index keeps that a single lookup rather than a scan of every
+ * user, and avoids needing a collection-group index.
+ */
 export async function saveSubscription(uid, { endpoint, keys }) {
-  await pushSubs(uid).doc(subId(endpoint)).set({
+  const id = subId(endpoint);
+  const ownerRef = db.collection('pushEndpoints').doc(id);
+
+  const previous = await ownerRef.get();
+  const previousUid = previous.exists ? previous.data().uid : null;
+  if (previousUid && previousUid !== uid) {
+    await pushSubs(previousUid).doc(id).delete().catch(() => {});
+  }
+
+  await pushSubs(uid).doc(id).set({
     endpoint, p256dh: keys.p256dh, auth: keys.auth,
     createdAt: FieldValue.serverTimestamp(),
   });
+  await ownerRef.set({ uid, endpoint, updatedAt: FieldValue.serverTimestamp() });
 }
 
 export async function deleteSubscription(uid, endpoint) {
-  await pushSubs(uid).doc(subId(endpoint)).delete().catch(() => {});
+  const id = subId(endpoint);
+  await pushSubs(uid).doc(id).delete().catch(() => {});
+  await db.collection('pushEndpoints').doc(id).delete().catch(() => {});
 }
 
 export async function listSubscriptions(uid) {

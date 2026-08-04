@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
-import { api, syncServiceWorker } from './api.js';
+import { api, ensurePushRegistration, syncServiceWorker } from './api.js';
 import { firebaseConfigured, signOut, watchAuth } from './firebase.js';
 import { speak, voiceEnabled } from './voice.js';
 
@@ -59,7 +59,10 @@ export default function App() {
         signupHints.current = null;
         setUser(user);
         setAuthError(null);
-        syncServiceWorker();
+        await syncServiceWorker();
+        // Rebind this browser's push subscription to whoever just signed in,
+        // so reminders work without the user ever visiting Settings.
+        ensurePushRegistration();
       } catch (err) {
         setAuthError(err);
         setUser(null);

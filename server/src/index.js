@@ -10,7 +10,7 @@ import pushRoutes from './routes/push.js';
 import careRoutes from './routes/care.js';
 import adminRoutes from './routes/admin.js';
 import prescriptionRoutes from './routes/prescription.js';
-import { runTick, pruneOldSends } from './lib/scheduler.js';
+import { runTick, pruneOldSends, startInternalScheduler } from './lib/scheduler.js';
 import { pushEnabled } from './lib/push.js';
 import { aiEnabled, provider as aiProvider, activeModel } from './lib/prescription.js';
 import { emailEnabled, smsEnabled } from './lib/notify.js';
@@ -107,4 +107,8 @@ app.listen(PORT, () => {
   console.log(`  reminder cron      : ${process.env.CRON_SECRET ? 'ready at /api/tick' : 'CRON_SECRET not set'}`);
   console.log(`  emergency email    : ${emailEnabled ? 'on' : 'off (set SMTP_*)'}`);
   console.log(`  emergency SMS      : ${smsEnabled ? 'on' : 'off (set TWILIO_*)'}\n`);
+
+  // Fires reminders while this process is awake. The external /api/tick ping
+  // covers the case where a free host has put it to sleep.
+  if (firebaseEnabled) startInternalScheduler();
 });

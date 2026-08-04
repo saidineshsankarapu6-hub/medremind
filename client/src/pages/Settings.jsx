@@ -47,6 +47,21 @@ export default function Settings({ onSignOut }) {
       await api('/push/test', { method: 'POST' });
       setNote('Test sent — you should see a notification within a few seconds.');
     } catch (err) {
+      // The server has no device for us. Usually the browser kept a
+      // subscription the server forgot; re-register and try once more rather
+      // than making the user work out what to do.
+      if (err.status === 400) {
+        try {
+          await enablePush();
+          await api('/push/test', { method: 'POST' });
+          setPush(await pushStatus());
+          setNote('Reconnected this device — test sent.');
+          return;
+        } catch (retryErr) {
+          setError(retryErr);
+          return;
+        }
+      }
       setError(err);
     } finally {
       setBusy(false);

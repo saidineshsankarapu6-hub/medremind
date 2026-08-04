@@ -62,9 +62,10 @@ router.patch('/users/:id/status', wrap(async (req, res) => {
   res.json({ user: await store.setDisabled(req.params.id, disabled) });
 }));
 
-/** Today's adherence across every patient — the operational overview. */
+/** Today's adherence across everyone taking medicines — the operational overview. */
 router.get('/overview', wrap(async (req, res) => {
-  const patients = await store.listPatients();
+  // Anyone with medicines, whatever their role — see listUsersForReminders.
+  const patients = await store.listUsersForReminders();
 
   const rows = await Promise.all(patients.slice(0, 100).map(async (p) => {
     const today = nowInTz(p.timezone).date;

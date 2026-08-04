@@ -12,6 +12,18 @@ router.get('/vapid-public-key', (req, res) => {
 
 router.use(requireAuth);
 
+/**
+ * How many devices this account can actually be reached on.
+ *
+ * The browser knowing it has a subscription is not the same as the server
+ * having stored it — they drift apart if the account is recreated or the
+ * database is cleared. The client compares both and re-registers on a mismatch.
+ */
+router.get('/status', wrap(async (req, res) => {
+  const subs = await store.listSubscriptions(req.user.id);
+  res.json({ devices: subs.length, pushEnabled });
+}));
+
 router.post('/subscribe', wrap(async (req, res) => {
   const { endpoint, keys } = req.body ?? {};
   if (!endpoint || !keys?.p256dh || !keys?.auth) {

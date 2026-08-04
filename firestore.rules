@@ -1,19 +1,131 @@
 rules_version = '2';
 
 /*
- * All reads and writes go through the MedRemind API, which authenticates every
- * request with the Firebase Admin SDK. The Admin SDK bypasses these rules by
- * design, so denying everything here is not a restriction on the app — it is
- * the guarantee that no browser can reach medical records directly, whatever
- * an attacker does with the public Firebase config.
+ * MedRemind — Firestore security rules
+ * ============================================================================
  *
- * If you ever move a feature to talk to Firestore straight from the browser,
- * you must write real rules for that path first. Do not relax this wholesale.
+ * REQUIREMENT
+ *   1. A user's profile must not be visible to anyone else.
+ *   2. A user's medicines and dose history must not be visible to anyone else.
+ *
+ * HOW THIS FILE MEETS IT
+ *   By denying every browser request outright.
+ *
+ *   No client ever reads Firestore directly in this app. The browser talks to
+ *   the MedRemind API, which authenticates the caller's Firebase ID token and
+ *   then reads Firestore with the Admin SDK. Admin SDK access is granted by an
+ *   IAM role, not by these rules, so locking the rules down costs the app
+ *   nothing and removes an entire class of vulnerability.
+ *
+ *   This is deliberately stronger than per-user rules such as
+ *   `allow read: if request.auth.uid == userId`. Those permit a signed-in user
+ *   to pull raw documents straight from the browser, which this app has no
+ *   need for. A door that is never opened cannot be forced.
+ *
+ * WHAT ENFORCES ACCESS INSTEAD
+ *   server/src/lib/auth.js
+ *     - requireAuth      verifies the Firebase ID token on every request
+ *     - resolvePatient   you get your own record, or one you hold a care link
+ *                        for; anything else is a 403
+ *     - requireEdit      a view-only care link cannot write
+ *     - requireAdmin     admin-only routes
+ *   server/src/lib/store.js
+ *     Every query is scoped to a single user's subtree, so one user's data is
+ *     never in the result set of another user's request.
+ *
+ * DATA OWNERSHIP MODEL  (enforced in the API, mirrored here as documentation)
+ *   users/{uid}                     the person themselves; admins may read
+ *   users/{uid}/medicines/{id}      that user, plus holders of a care link
+ *   users/{uid}/doseLogs/{id}       same
+ *   users/{uid}/contacts/{id}       that user only
+ *   users/{uid}/pushSubs/{id}       that user's devices only
+ *   careLinks/{id}                  the patient and the caregiver named on it
+ *   reminderSends/{id}              server bookkeeping; no user access at all
+ *
+ * IF YOU EVER ADD DIRECT CLIENT ACCESS
+ *   Do not loosen the catch-all below. Add a specific `match` for that one
+ *   path, with its own ownership check, and leave everything else denied. A
+ *   worked example is at the bottom of this file.
+ *
+ * DEPLOY
+ *   firebase deploy --only firestore:rules
+ *   or paste into: Firebase Console > Firestore Database > Rules > Publish
+ * ============================================================================
  */
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---- Profiles -------------------------------------------------------
+    // Name, email, role, timezone. Readable only through the API.
+    match /users/{userId} {
+      allow read, write: if false;
+
+      // ---- Everything belonging to a user --------------------------------
+      // Medicines, dose history, emergency contacts, push subscriptions.
+      // Denied here so no browser can enumerate another person's records.
+      match /{subcollection=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ---- Care links -----------------------------------------------------
+    // Who may see whose record. Left to the API so a caregiver cannot grant
+    // themselves access by writing a document directly.
+    match /careLinks/{linkId} {
+      allow read, write: if false;
+    }
+
+    // ---- Device ownership index -----------------------------------------
+    // Which account currently owns each push endpoint, so one person's
+    // reminders cannot surface on a device someone else has since signed in
+    // on. Server-only.
+    match /pushEndpoints/{endpointId} {
+      allow read, write: if false;
+    }
+
+    // ---- Reminder bookkeeping -------------------------------------------
+    // Tracks which reminders have already been sent. Server-only; a client
+    // that could write here could suppress someone's medication reminders.
+    match /reminderSends/{sendId} {
+      allow read, write: if false;
+    }
+
+    // ---- Catch-all ------------------------------------------------------
+    // Anything not named above — including collections added later — is
+    // denied by default rather than accidentally left open.
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
+
+/*
+ * ---------------------------------------------------------------------------
+ * REFERENCE ONLY — do not paste this in as-is.
+ *
+ * If a future feature genuinely needs the browser to read Firestore directly,
+ * this is the shape to use: scope it to one path, prove ownership, and keep
+ * writes on the server so validation cannot be bypassed.
+ *
+ *   match /users/{userId} {
+ *     // Only the account owner, and only signed in.
+ *     allow read: if request.auth != null && request.auth.uid == userId;
+ *     allow write: if false;                      // writes stay server-side
+ *
+ *     match /medicines/{medicineId} {
+ *       // The owner, or someone holding a care link for them.
+ *       allow read: if request.auth != null && (
+ *         request.auth.uid == userId ||
+ *         exists(/databases/$(database)/documents/careLinks/$(request.auth.uid + '_' + userId))
+ *       );
+ *       allow write: if false;
+ *     }
+ *   }
+ *
+ * Note what that costs: an `exists()` lookup is billed as a document read on
+ * every single request, and the link id has to be a predictable composite key
+ * rather than the auto-id used today. Checking permission once in the API is
+ * cheaper and easier to audit — which is why the app does it there.
+ * ---------------------------------------------------------------------------
+ */
