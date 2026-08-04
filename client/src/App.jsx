@@ -17,12 +17,51 @@ import Settings from './pages/Settings.jsx';
 import { PatientContext } from './patient.js';
 import { ErrorBox } from './components/Ui.jsx';
 
+/*
+ * Line icons drawn inline rather than pulled from an icon font: five glyphs
+ * is not worth a dependency, and this way they inherit currentColor so the
+ * active-tab tint works without a second set of assets.
+ */
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' };
+
+const Icon = {
+  today: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <rect x="3" y="5" width="18" height="16" rx="3" />
+      <path d="M8 3v4M16 3v4M3 10h18M9.5 15.5l1.8 1.8 3.4-3.6" />
+    </svg>
+  ),
+  medicines: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <rect x="2.5" y="8.5" width="19" height="10" rx="5" transform="rotate(-45 12 12)" />
+      <path d="M12 7.8 16.2 12" />
+    </svg>
+  ),
+  history: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" />
+      <path d="M3 4v4.5h4.5M12 7.5V12l3 1.8" />
+    </svg>
+  ),
+  insights: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <path d="M4 20V10M10 20V5M16 20v-7M22 20H2" />
+    </svg>
+  ),
+  settings: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M19.4 14.5a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1v.3a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-2.8-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3.4a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.1-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3.4a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 2.8 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.3a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.5 1.1z" />
+    </svg>
+  ),
+};
+
 const TABS = [
-  { to: '/', label: 'Today', icon: '✓' },
-  { to: '/medicines', label: 'Medicines', icon: '●' },
-  { to: '/history', label: 'History', icon: '↻' },
-  { to: '/analytics', label: 'Insights', icon: '▲' },
-  { to: '/settings', label: 'Settings', icon: '⚙' },
+  { to: '/', label: 'Today', Icon: Icon.today },
+  { to: '/medicines', label: 'Medicines', Icon: Icon.medicines },
+  { to: '/history', label: 'History', Icon: Icon.history },
+  { to: '/analytics', label: 'Insights', Icon: Icon.insights },
+  { to: '/settings', label: 'Settings', Icon: Icon.settings },
 ];
 
 export default function App() {
@@ -168,7 +207,7 @@ export default function App() {
               end={tab.to === '/'}
               className={({ isActive }) => (isActive ? 'tab active' : 'tab')}
             >
-              <span className="tab-icon" aria-hidden="true">{tab.icon}</span>
+              <span className="tab-icon" aria-hidden="true"><tab.Icon /></span>
               <span className="tab-label">{tab.label}</span>
             </NavLink>
           ))}
