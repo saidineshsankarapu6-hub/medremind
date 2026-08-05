@@ -21,13 +21,30 @@ export async function requireAuth(req, res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'Not signed in' });
 
+  /*
+   * checkRevoked makes a second call to Firebase, which is what lets a
+   * deactivated account be locked out immediately — worth keeping. But that
+   * call can fail transiently, and a network blip must not read as "your
+   * sign-in is invalid", so only genuine token problems are treated as 401.
+   * Anything else is reported as retryable.
+   */
   let decoded;
   try {
     decoded = await firebaseAuth.verifyIdToken(token, true);
   } catch (err) {
-    const expired = err.code === 'auth/id-token-expired';
+    const code = err.code ?? '';
+    const rejected = code.startsWith('auth/') && code !== 'auth/internal-error';
+
+    if (!rejected) {
+      console.error('[auth] verification unavailable:', code || err.message);
+      return res.status(503).json({
+        error: 'Could not reach the sign-in service. Please try again in a moment.',
+      });
+    }
     return res.status(401).json({
-      error: expired ? 'Your session expired — please sign in again.' : 'Could not verify your sign-in.',
+      error: code === 'auth/id-token-expired'
+        ? 'Your session expired — please sign in again.'
+        : 'Could not verify your sign-in.',
     });
   }
 

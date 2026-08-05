@@ -18,55 +18,107 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, raw, patientId, signupHints } = {}) {
-  const token = await idToken();
+/*
+ * Failures worth retrying rather than surfacing.
+ *
+ * 0 is a network error — offline, DNS, or a free host still cold-starting.
+ * The 5xx range covers a server that is up but not ready yet. None of these
+ * mean the user did anything wrong, so none of them should end up looking
+ * like a failed login.
+ */
+const RETRYABLE = new Set([0, 408, 429, 500, 502, 503, 504]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function api(path, {
+  method = 'GET', body, raw, patientId, signupHints,
+  retries = 2, onRetry,
+} = {}) {
   const sep = path.includes('?') ? '&' : '?';
   const url = `${BASE}/api${path}${patientId ? `${sep}patientId=${encodeURIComponent(patientId)}` : ''}`;
 
-  const headers = {
-    ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    // Sent on every call so the profile's timezone cannot silently drift out
-    // of step with the device — a wrong timezone schedules doses at the wrong
-    // hour and looks perfectly fine in the UI.
-    'x-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-  };
+  let refreshedToken = false;
+  let attempt = 0;
 
-  // Only sent on the first call after sign-up, so the server can create the
-  // profile with the right name and role.
-  if (signupHints) {
-    if (signupHints.name) headers['x-signup-name'] = signupHints.name;
-    if (signupHints.role) headers['x-signup-role'] = signupHints.role;
-    if (signupHints.timezone) headers['x-timezone'] = signupHints.timezone;
-  }
+  for (;;) {
+    const token = await idToken(refreshedToken);
 
-  let res;
-  try {
-    res = await fetch(url, { method, headers, body: raw ? body : body ? JSON.stringify(body) : undefined });
-  } catch {
-    throw new ApiError(
-      BASE
-        ? 'Could not reach the server. It may be waking up — try again in a few seconds.'
-        : 'Could not reach the server. Is it running?',
-      0,
-    );
-  }
+    const headers = {
+      ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      // Sent on every call so the profile's timezone cannot silently drift out
+      // of step with the device — a wrong timezone schedules doses at the
+      // wrong hour and looks perfectly fine in the UI.
+      'x-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    };
 
-  let json = {};
-  try {
-    json = await res.json();
-  } catch {
-    // Non-JSON response; fall through to the status-based message.
-  }
-
-  if (!res.ok) {
-    if (res.status === 401) {
-      await signOut().catch(() => {});
-      window.dispatchEvent(new CustomEvent('medremind:signed-out'));
+    // Only meaningful on the first call after sign-up, so the server can
+    // create the profile with the right name and role.
+    if (signupHints) {
+      if (signupHints.name) headers['x-signup-name'] = signupHints.name;
+      if (signupHints.role) headers['x-signup-role'] = signupHints.role;
+      if (signupHints.timezone) headers['x-timezone'] = signupHints.timezone;
     }
-    throw new ApiError(json.error || `Request failed (${res.status})`, res.status);
+
+    let res = null;
+    let status = 0;
+    try {
+      res = await fetch(url, {
+        method, headers,
+        body: raw ? body : body ? JSON.stringify(body) : undefined,
+      });
+      status = res.status;
+    } catch {
+      status = 0; // network-level failure
+    }
+
+    /*
+     * A 401 can simply mean the token was minted moments before the account
+     * finished propagating through Firebase — common on the very first call
+     * after sign-up. Re-mint once and try again before concluding the session
+     * is genuinely dead, otherwise a valid sign-in bounces the user straight
+     * back to the login screen.
+     */
+    if (status === 401 && !refreshedToken && token) {
+      refreshedToken = true;
+      await sleep(400);
+      continue;
+    }
+
+    if (RETRYABLE.has(status) && attempt < retries) {
+      attempt += 1;
+      const wait = Math.min(1000 * 2 ** (attempt - 1), 4000);
+      onRetry?.({ attempt, of: retries, status, waitMs: wait });
+      await sleep(wait);
+      continue;
+    }
+
+    if (status === 0) {
+      throw new ApiError(
+        BASE
+          ? 'Could not reach the server. It may still be waking up — try again in a moment.'
+          : 'Could not reach the server. Is it running?',
+        0,
+      );
+    }
+
+    let json = {};
+    try {
+      json = await res.json();
+    } catch {
+      // Non-JSON response; fall through to the status-based message.
+    }
+
+    if (!res.ok) {
+      // Only now, after a refresh has already been tried, is a 401 a real
+      // rejection worth signing the user out for.
+      if (res.status === 401) {
+        await signOut().catch(() => {});
+        window.dispatchEvent(new CustomEvent('medremind:signed-out'));
+      }
+      throw new ApiError(json.error || `Request failed (${res.status})`, res.status);
+    }
+    return json;
   }
-  return json;
 }
 
 /* ---------- Push notifications ---------- */
@@ -178,7 +230,8 @@ export async function ensurePushRegistration() {
   if (!pushSupported() || Notification.permission !== 'granted') return { registered: false };
 
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await serviceWorkerReady();
+    if (!registration) return { registered: false };
     const subscription = await registration.pushManager.getSubscription();
     if (!subscription) return { registered: false };
 
@@ -195,10 +248,23 @@ export async function ensurePushRegistration() {
  * Hand the service worker a token and the API base so its notification action
  * buttons ("Taken" / "Skip") can call the API without opening the app.
  */
+/**
+ * `serviceWorker.ready` never resolves if registration failed, so it is raced
+ * against a timeout — sign-in must not be able to hang behind a notification
+ * detail the user has not even opted into yet.
+ */
+function serviceWorkerReady(timeoutMs = 4000) {
+  if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+  return Promise.race([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
 export async function syncServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
-  const token = await idToken();
-  const registration = await navigator.serviceWorker.ready.catch(() => null);
+  const token = await idToken().catch(() => null);
+  const registration = await serviceWorkerReady();
   registration?.active?.postMessage(
     token ? { type: 'SET_AUTH', token, apiBase: BASE } : { type: 'CLEAR_AUTH' },
   );

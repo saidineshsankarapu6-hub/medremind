@@ -68,6 +68,9 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  // Set while retrying a slow server, so a cold start reads as "waking up"
+  // rather than as a failed sign-in.
+  const [connecting, setConnecting] = useState(null);
   // When a caregiver opens a patient, every screen reads that patient.
   const [viewing, setViewing] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -89,13 +92,35 @@ export default function App() {
         setUser(null);
         setViewing(null);
         setLoading(false);
+        setConnecting(null);
         syncServiceWorker();
         return;
       }
+      /*
+       * Firebase has accepted the credentials, so from here on this is a
+       * loading state, not a login screen. Without this the retry loop below
+       * runs while the login form is still on screen — which is exactly what
+       * made a slow server look like a failed password.
+       */
+      setLoading(true);
+
       try {
-        // Creates the profile on first sign-in, then returns it.
-        const { user } = await api('/auth/me', { signupHints: signupHints.current });
+        /*
+         * Loads the profile, creating it on first sign-in.
+         *
+         * Retries generously and reports progress instead of failing: Firebase
+         * has already accepted the credentials at this point, so a failure here
+         * is the server being slow — a free host cold-starting takes about
+         * thirty seconds — not a bad password. Treating it as a login failure
+         * is what made sign-in look broken until the page was reloaded.
+         */
+        const { user } = await api('/auth/me', {
+          signupHints: signupHints.current,
+          retries: 5,
+          onRetry: ({ attempt, of }) => setConnecting({ attempt, of }),
+        });
         signupHints.current = null;
+        setConnecting(null);
         setUser(user);
         setAuthError(null);
         await syncServiceWorker();
@@ -103,12 +128,37 @@ export default function App() {
         // so reminders work without the user ever visiting Settings.
         ensurePushRegistration();
       } catch (err) {
+        setConnecting(null);
+        // A 401 here means Firebase itself rejected the session, and api()
+        // has already signed out. Anything else leaves the sign-in intact so
+        // Retry can work without making the user type their password again.
         setAuthError(err);
-        setUser(null);
+        if (err.status === 401 || err.status === 403) setUser(null);
       } finally {
         setLoading(false);
       }
     });
+  }, []);
+
+  /** Re-run the profile load without disturbing the Firebase session. */
+  const retryProfile = useCallback(async () => {
+    setAuthError(null);
+    setLoading(true);
+    try {
+      const { user } = await api('/auth/me', {
+        retries: 5,
+        onRetry: ({ attempt, of }) => setConnecting({ attempt, of }),
+      });
+      setConnecting(null);
+      setUser(user);
+      await syncServiceWorker();
+      ensurePushRegistration();
+    } catch (err) {
+      setAuthError(err);
+      if (err.status === 401 || err.status === 403) setUser(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -147,7 +197,36 @@ export default function App() {
     return (
       <div className="splash">
         <div className="splash-mark" aria-hidden="true" />
-        <p>Loading MedRemind…</p>
+        {connecting ? (
+          <>
+            <p>Waking up the server…</p>
+            <p className="hint">
+              This can take up to a minute the first time. Attempt {connecting.attempt} of {connecting.of}.
+            </p>
+          </>
+        ) : (
+          <p>Loading MedRemind…</p>
+        )}
+      </div>
+    );
+  }
+
+  /*
+   * Signed in with Firebase, but the profile could not be loaded. The session
+   * is intact, so offer a retry rather than the login form — asking someone to
+   * type their password again because a server was slow is both confusing and
+   * useless.
+   */
+  if (!user && authError && authError.status !== 401 && authError.status !== 403) {
+    return (
+      <div className="splash">
+        <div className="splash-mark" aria-hidden="true" />
+        <h1>Almost there</h1>
+        <div className="auth-error-banner">
+          <ErrorBox error={authError} />
+          <button type="button" className="primary" onClick={retryProfile}>Try again</button>
+          <button type="button" className="ghost small" onClick={handleSignOut}>Sign out</button>
+        </div>
       </div>
     );
   }
@@ -158,7 +237,6 @@ export default function App() {
         {authError && (
           <div className="auth-error-banner">
             <ErrorBox error={authError} />
-            <button type="button" className="ghost small" onClick={handleSignOut}>Sign out and retry</button>
           </div>
         )}
         <Auth onSignedIn={(hints) => { signupHints.current = hints; }} />

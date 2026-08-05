@@ -70,9 +70,16 @@ export function watchAuth(callback) {
   return onIdTokenChanged(auth, callback);
 }
 
-/** Fresh ID token for API calls. The SDK refreshes it automatically. */
-export async function idToken() {
-  return auth?.currentUser ? auth.currentUser.getIdToken() : null;
+/**
+ * ID token for API calls.
+ *
+ * The SDK refreshes on its own schedule, but there is a window right after
+ * sign-up where the token is minted before the account has fully propagated
+ * through Firebase. `force` re-mints it, which is what the API layer does once
+ * before treating a 401 as a real rejection.
+ */
+export async function idToken(force = false) {
+  return auth?.currentUser ? auth.currentUser.getIdToken(force) : null;
 }
 
 /** Firebase error codes are not user-facing text. Translate the common ones. */
