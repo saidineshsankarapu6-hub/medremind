@@ -14,6 +14,7 @@ import Analytics from './pages/Analytics.jsx';
 import Care from './pages/Care.jsx';
 import Admin from './pages/Admin.jsx';
 import Settings from './pages/Settings.jsx';
+import Onboarding, { needsPermissionSetup } from './pages/Onboarding.jsx';
 import { PatientContext } from './patient.js';
 import { ErrorBox } from './components/Ui.jsx';
 
@@ -71,6 +72,8 @@ export default function App() {
   // Set while retrying a slow server, so a cold start reads as "waking up"
   // rather than as a failed sign-in.
   const [connecting, setConnecting] = useState(null);
+  // Permissions are asked once, before sign-in — see pages/Onboarding.jsx.
+  const [permissionsAsked, setPermissionsAsked] = useState(() => !needsPermissionSetup());
   // When a caregiver opens a patient, every screen reads that patient.
   const [viewing, setViewing] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -229,6 +232,15 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  /*
+   * Permissions come before sign-in. They belong to the device rather than the
+   * account, and someone who reaches the dashboard without them has an app
+   * that silently never reminds them of anything.
+   */
+  if (!user && !permissionsAsked) {
+    return <Onboarding onDone={() => setPermissionsAsked(true)} />;
   }
 
   if (!user) {

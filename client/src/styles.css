@@ -636,3 +636,53 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- First-run permission setup ---------- */
+.onboard {
+  min-height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  padding: 32px 16px calc(32px + env(safe-area-inset-bottom));
+  position: relative;
+}
+.onboard::before {
+  content: ''; position: fixed; inset: 0; z-index: -1;
+  background:
+    radial-gradient(90% 55% at 50% -8%, var(--accent-wash-2) 0%, transparent 62%),
+    radial-gradient(70% 45% at 100% 100%, var(--accent-wash) 0%, transparent 60%),
+    var(--page);
+}
+.onboard-inner {
+  width: 100%; max-width: 430px;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  text-align: center;
+}
+.onboard-inner h1 { font-size: 1.7rem; letter-spacing: -0.03em; }
+.onboard-lead { color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 4px; }
+.onboard-card { width: 100%; text-align: left; box-shadow: var(--shadow-lift); }
+
+.onboard-benefits { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+.onboard-benefits li {
+  display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start;
+  font-size: 0.875rem; color: var(--text-secondary); line-height: 1.45;
+}
+.onboard-benefits svg { color: var(--accent); margin-top: 3px; }
+
+.onboard-steps {
+  margin: 4px 0 8px; padding-left: 20px;
+  display: flex; flex-direction: column; gap: 7px;
+  font-size: 0.875rem; color: var(--text-secondary); line-height: 1.45;
+}
+.onboard-steps strong { color: var(--text); }
+
+/* Confirmation once permission is granted. */
+.onboard-tick {
+  width: 66px; height: 66px; border-radius: 50%;
+  background: linear-gradient(140deg, var(--accent-bright), var(--accent-strong));
+  color: #fff; display: grid; place-items: center;
+  box-shadow: 0 4px 14px rgba(4, 120, 87, 0.3), 0 10px 30px rgba(4, 120, 87, 0.2);
+  animation: tick-in 0.35s ease-out;
+}
+@keyframes tick-in {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}

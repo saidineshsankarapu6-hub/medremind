@@ -134,30 +134,52 @@ export function pushSupported() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
-export async function enablePush() {
+/**
+ * Ask for permission and create this browser's push subscription.
+ *
+ * Deliberately requires no sign-in. Notification permission belongs to the
+ * origin, not the account, so it can be granted the first time the app is
+ * opened — before there is a user to attach it to. The subscription is bound
+ * to whoever signs in afterwards by ensurePushRegistration().
+ */
+export async function enablePushLocally() {
   if (!pushSupported()) {
     throw new Error(
-      'This browser does not support push notifications. On iPhone, add the app to your Home Screen first.',
+      'This browser does not support notifications. On iPhone, add the app to your Home Screen first.',
     );
   }
 
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
-    throw new Error('Notifications are blocked. Enable them in your browser settings to get reminders.');
+    throw new Error(
+      permission === 'denied'
+        ? 'Notifications were blocked. You can allow them from the padlock icon beside the address bar.'
+        : 'Notification permission was dismissed. Tap Allow to get reminders.',
+    );
   }
 
-  const { key, enabled } = await api('/push/vapid-public-key');
-  if (!enabled || !key) throw new Error('Push is not configured on the server.');
+  // Public endpoint — no auth needed, which is what lets this run pre-login.
+  const { key, enabled } = await api('/push/vapid-public-key', { retries: 3 });
+  if (!enabled || !key) throw new Error('Reminders are not configured on the server yet.');
 
-  const registration = await navigator.serviceWorker.ready;
-  let subscription = await registration.pushManager.getSubscription();
+  const registration = await serviceWorkerReady(8000);
+  if (!registration) throw new Error('The app is still starting up. Please try again in a moment.');
 
-  if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
+  const subscription = await registration.pushManager.getSubscription()
+    ?? await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(key),
     });
-  }
+
+  return Boolean(subscription);
+}
+
+/** Permission, subscription, and binding it to the signed-in account. */
+export async function enablePush() {
+  await enablePushLocally();
+  const registration = await serviceWorkerReady();
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) throw new Error('Could not register this device for reminders.');
 
   await api('/push/subscribe', { method: 'POST', body: subscription.toJSON() });
   await syncServiceWorker();
