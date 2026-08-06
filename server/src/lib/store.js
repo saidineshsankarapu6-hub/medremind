@@ -3,6 +3,7 @@ import {
   careLinks, reminderSends, doseLogId, FieldValue,
 } from './firestore.js';
 import { invalidate as invalidateScheduleCache } from './schedulecache.js';
+import { cacheProfile, getCachedProfile, invalidateUser } from './authcache.js';
 
 /*
  * Every read and write goes through here. Routes never touch Firestore
@@ -30,8 +31,21 @@ function toUser(snap) {
   };
 }
 
+/**
+ * A profile, served from the short-lived cache when possible.
+ *
+ * Routes read the profile several times per request — usually just for the
+ * timezone — and each read was a Firestore round trip of ~170ms. The cache is
+ * dropped on any write that changes it, so a stale value cannot outlive the
+ * change that caused it.
+ */
 export async function getUser(uid) {
-  return toUser(await userDoc(uid).get());
+  const cached = getCachedProfile(uid);
+  if (cached) return cached;
+
+  const user = toUser(await userDoc(uid).get());
+  if (user) cacheProfile(uid, user);
+  return user;
 }
 
 export async function getUserByEmail(email) {
@@ -61,6 +75,7 @@ export async function createUser(uid, { email, name, role = 'patient', timezone 
 
   // Mirror the role into a custom claim so it rides along in the ID token.
   await auth.setCustomUserClaims(uid, { role: resolved }).catch(() => {});
+  invalidateUser(uid);
   return getUser(uid);
 }
 
@@ -71,6 +86,7 @@ export async function updateUser(uid, patch) {
   if (patch.voiceEnabled !== undefined) clean.voiceEnabled = Boolean(patch.voiceEnabled);
   if (Object.keys(clean).length) {
     await userDoc(uid).update(clean);
+    invalidateUser(uid);
     invalidateScheduleCache();  // timezone shifts every reminder time
   }
   return getUser(uid);
@@ -79,12 +95,14 @@ export async function updateUser(uid, patch) {
 export async function setRole(uid, role) {
   if (!ROLES.includes(role)) throw new Error('Unknown role');
   await userDoc(uid).update({ role });
+  invalidateUser(uid);
   await auth.setCustomUserClaims(uid, { role }).catch(() => {});
   return getUser(uid);
 }
 
 export async function setDisabled(uid, disabled) {
   await userDoc(uid).update({ disabled: Boolean(disabled) });
+  invalidateUser(uid);  // a block must take effect on the next request
   // Also lock the Firebase account so existing tokens stop working.
   await auth.updateUser(uid, { disabled: Boolean(disabled) }).catch(() => {});
   invalidateScheduleCache();

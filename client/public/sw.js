@@ -57,8 +57,10 @@ self.addEventListener('push', (event) => {
     requireInteraction: payload.kind === 'escalation' || payload.type === 'refill',
     vibrate: [200, 100, 200],
     data: payload,
+    // "Not now" rather than "Skip": the reminder keeps repeating until the
+    // dose is actually taken, so the button postpones rather than dismisses.
     actions: isDose
-      ? [{ action: 'taken', title: 'Taken' }, { action: 'skip', title: 'Skip' }]
+      ? [{ action: 'taken', title: 'Taken' }, { action: 'skip', title: 'Not now' }]
       : [],
   };
 
@@ -119,8 +121,15 @@ async function logDose(payload, status) {
     if (!res.ok) throw new Error(`API responded ${res.status}`);
 
     await self.registration.showNotification(
-      status === 'taken' ? `${payload.medicineName} marked as taken` : `${payload.medicineName} skipped`,
-      { body: 'Recorded in your history.', icon: '/icon-192.png', tag: 'medremind-ack', silent: true },
+      status === 'taken'
+        ? `${payload.medicineName} marked as taken`
+        : `${payload.medicineName} postponed`,
+      {
+        body: status === 'taken'
+          ? 'Recorded in your history.'
+          : 'You will be reminded again shortly.',
+        icon: '/icon-192.png', tag: 'medremind-ack', silent: true,
+      },
     );
 
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

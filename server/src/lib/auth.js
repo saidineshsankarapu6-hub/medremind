@@ -1,5 +1,8 @@
 import { auth as firebaseAuth, firebaseEnabled } from './firestore.js';
 import * as store from './store.js';
+import {
+  cacheProfile, getCachedProfile, markRevocationChecked, needsRevocationCheck,
+} from './authcache.js';
 
 /*
  * Authentication is Firebase.
@@ -22,15 +25,26 @@ export async function requireAuth(req, res, next) {
   if (!token) return res.status(401).json({ error: 'Not signed in' });
 
   /*
-   * checkRevoked makes a second call to Firebase, which is what lets a
-   * deactivated account be locked out immediately — worth keeping. But that
-   * call can fail transiently, and a network blip must not read as "your
-   * sign-in is invalid", so only genuine token problems are treated as 401.
-   * Anything else is reported as retryable.
+   * The signature check runs on every request and is local — about a
+   * millisecond, since the SDK already holds Google's public keys. Passing
+   * checkRevoked turns it into a network call to Google at ~570ms, which is
+   * far too much to pay on every request, so it is throttled per user (see
+   * authcache.js). Deactivation still takes effect immediately through the
+   * profile's `disabled` flag.
+   *
+   * A network blip must not read as "your sign-in is invalid" either, so only
+   * genuine token problems are 401; anything else is reported as retryable.
    */
   let decoded;
+  const checkRevoked = needsRevocationCheck(
+    // The uid is inside the token, so peek at it before verifying to decide
+    // whether this request owes a revocation check.
+    (() => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).sub; } catch { return null; } })(),
+  );
+
   try {
-    decoded = await firebaseAuth.verifyIdToken(token, true);
+    decoded = await firebaseAuth.verifyIdToken(token, checkRevoked);
+    if (checkRevoked) markRevocationChecked(decoded.uid);
   } catch (err) {
     const code = err.code ?? '';
     const rejected = code.startsWith('auth/') && code !== 'auth/internal-error';
@@ -48,7 +62,8 @@ export async function requireAuth(req, res, next) {
     });
   }
 
-  let user = await store.getUser(decoded.uid);
+  // Cached briefly; a change that must land immediately clears the entry.
+  let user = getCachedProfile(decoded.uid) ?? await store.getUser(decoded.uid);
 
   // First request after a brand-new Firebase sign-up: create the profile.
   if (!user) {
@@ -66,6 +81,7 @@ export async function requireAuth(req, res, next) {
     return res.status(403).json({ error: 'This account has been deactivated. Contact your administrator.' });
   }
 
+  cacheProfile(user.id, user);
   req.user = user;
   next();
 }

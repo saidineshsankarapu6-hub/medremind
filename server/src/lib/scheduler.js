@@ -16,8 +16,25 @@ import { getSchedules, cacheStatus } from './schedulecache.js';
 
 // How late a due reminder may still fire, covering an irregular cron.
 const DUE_WINDOW_MINUTES = 6;
-// A second nudge this long after the scheduled time, if still unlogged.
-const ESCALATE_AFTER_MINUTES = 30;
+
+/*
+ * Repeat reminders.
+ *
+ * A single alert is easy to miss — phone face-down, hands wet, mid-conversation
+ * — and a missed dose is the failure this app exists to prevent. So a dose that
+ * has not been *taken* is re-announced every few minutes.
+ *
+ * "Skipped" deliberately does not stop it. Skip here means "not right now",
+ * not "never": the medicine was still prescribed, so the app keeps asking. Only
+ * marking it Taken ends the sequence.
+ *
+ * The window exists because nagging cannot be unbounded. Left uncapped this
+ * would wake someone every five minutes all night for a dose they may be
+ * unable to take, which is its own kind of harm. After the window the dose is
+ * recorded as missed and the app goes quiet until the next one.
+ */
+const REPEAT_EVERY_MINUTES = Number(process.env.REMINDER_REPEAT_MINUTES || 5);
+const REPEAT_WINDOW_MINUTES = Number(process.env.REMINDER_REPEAT_WINDOW_MINUTES || 120);
 
 export async function runTick() {
   const started = Date.now();
@@ -59,11 +76,24 @@ async function tickUser(user, result) {
 
     for (const s of med.schedules) {
       if (!(s.daysMask & (1 << weekday))) continue;
+
       const minutesLate = now.minutes - toMinutes(s.time);
-      const kind = minutesLate >= 0 && minutesLate <= DUE_WINDOW_MINUTES ? 'due'
-        : minutesLate >= ESCALATE_AFTER_MINUTES && minutesLate <= ESCALATE_AFTER_MINUTES + DUE_WINDOW_MINUTES ? 'escalation'
-        : null;
-      if (kind) candidates.push({ med, schedule: s, kind, minutesLate });
+      if (minutesLate < 0 || minutesLate > REPEAT_WINDOW_MINUTES) continue;
+
+      /*
+       * Time since the dose was due is divided into fixed slots, and each slot
+       * gets one alert. Because every minute falls in exactly one slot there
+       * are no gaps and no overlaps, and the slot name doubles as the dedupe
+       * key — so a late or repeated tick still produces exactly one alert per
+       * slot rather than none or two.
+       *
+       * An earlier version special-cased the first alert with its own wider
+       * window; that window overlapped the first repeat slot and pushed the
+       * second alert out to seven minutes.
+       */
+      const step = Math.floor(minutesLate / REPEAT_EVERY_MINUTES);
+      const kind = step === 0 ? 'due' : `repeat${step}`;
+      candidates.push({ med, schedule: s, kind, minutesLate });
     }
   }
 
@@ -77,19 +107,24 @@ async function tickUser(user, result) {
   result.reads += 1;
 
   for (const { med, schedule: s, kind, minutesLate } of candidates) {
-    if (logs.has(s.id)) continue; // already taken or skipped
+    // Only "taken" ends the sequence. Skipped means not right now, not never —
+    // the medicine was still prescribed, so the app keeps asking.
+    if (logs.get(s.id)?.status === 'taken') continue;
     if (await store.alreadySent(user.id, s.id, now.date, kind)) continue;
+
+    const first = kind === 'due';
+    const skipped = logs.get(s.id)?.status === 'skipped';
 
     const payload = {
       type: 'dose',
       kind,
-      title: kind === 'due' ? `Time for ${med.name}` : `Still due: ${med.name}`,
+      title: first ? `Time for ${med.name}`
+        : skipped ? `${med.name} still not taken`
+        : `Still due: ${med.name}`,
       body: [
         [med.name, med.dosage].filter(Boolean).join(' - '),
         med.instructions,
-        kind === 'escalation'
-          ? `Scheduled for ${s.time}, ${minutesLate} minutes ago`
-          : `Scheduled for ${s.time}`,
+        first ? `Scheduled for ${s.time}` : `Due at ${s.time}, ${minutesLate} minutes ago`,
       ].filter(Boolean).join(' • '),
       scheduleId: s.id,
       medicineId: med.id,
@@ -99,14 +134,14 @@ async function tickUser(user, result) {
       date: now.date,
       time: s.time,
       speak: user.voiceEnabled
-        ? `Time to take your medicine. ${med.name}${med.dosage ? `, ${med.dosage}` : ''}.`
-          + `${med.instructions ? ` ${med.instructions}.` : ''}`
+        ? `${first ? 'Time to take your medicine' : 'Reminder'}. ${med.name}`
+          + `${med.dosage ? `, ${med.dosage}` : ''}.${med.instructions ? ` ${med.instructions}.` : ''}`
         : null,
     };
 
     await sendToUser(user.id, payload);
     await store.markSent(user.id, s.id, now.date, kind);
-    result[kind === 'due' ? 'due' : 'escalations'] += 1;
+    result[first ? 'due' : 'escalations'] += 1;
   }
 
   for (const med of lowStock) {
