@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { doseSentence, speak, voiceEnabled } from '../voice.js';
 import { Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
+import { readCache, writeCache } from '../cache.js';
 
 /*
  * The day as a timeline rather than a list.
@@ -14,8 +15,14 @@ import { Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
  * carries it without anyone having to read a word.
  */
 export default function Dashboard() {
-  const { patientId, canEdit, displayName, viewing, refreshKey, refresh } = usePatient();
-  const [data, setData] = useState(null);
+  const { user, patientId, canEdit, displayName, viewing, refreshKey, refresh } = usePatient();
+  const cacheOwner = patientId ?? user.id;
+  /*
+   * Render last time's doses immediately and correct them when the fresh copy
+   * lands. Waiting for the network first meant a spinner on every visit, even
+   * though the app already knew what to draw.
+   */
+  const [data, setData] = useState(() => readCache(cacheOwner, 'today'));
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [justLogged, setJustLogged] = useState(null);
@@ -25,11 +32,15 @@ export default function Dashboard() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setData(await api('/doses/today', { patientId }));
+      const fresh = await api('/doses/today', { patientId });
+      setData(fresh);
+      writeCache(cacheOwner, 'today', fresh);
     } catch (err) {
+      // A cached day is better than an error page; only complain if there is
+      // nothing at all to show.
       setError(err);
     }
-  }, [patientId]);
+  }, [patientId, cacheOwner]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -68,7 +79,11 @@ export default function Dashboard() {
         setJustLogged(dose.scheduleId);
         setTimeout(() => setJustLogged(null), 1200);
       }
-      setData((d) => ({ ...d, doses: res.doses, summary: res.summary ?? d.summary }));
+      setData((d) => {
+        const next = { ...d, doses: res.doses, summary: res.summary ?? d.summary };
+        writeCache(cacheOwner, 'today', next);
+        return next;
+      });
       refresh();
     } catch (err) {
       setError(err);
@@ -84,7 +99,11 @@ export default function Dashboard() {
       const res = await api('/doses/log', {
         method: 'DELETE', patientId, body: { scheduleId: dose.scheduleId, date: data.date },
       });
-      setData((d) => ({ ...d, doses: res.doses, summary: res.summary ?? d.summary }));
+      setData((d) => {
+        const next = { ...d, doses: res.doses, summary: res.summary ?? d.summary };
+        writeCache(cacheOwner, 'today', next);
+        return next;
+      });
       refresh();
     } catch (err) {
       setError(err);

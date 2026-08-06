@@ -254,8 +254,27 @@ export async function ensurePushRegistration() {
   try {
     const registration = await serviceWorkerReady();
     if (!registration) return { registered: false };
-    const subscription = await registration.pushManager.getSubscription();
-    if (!subscription) return { registered: false };
+
+    /*
+     * Reminders are on by default once permission exists.
+     *
+     * Permission is the only part that needs a person — everything after it is
+     * plumbing, so the app does it itself rather than leaving a switch for the
+     * user to discover. A subscription can also be missing without anyone
+     * having turned anything off: browsers expire them, and clearing site data
+     * drops them. Recreating it here means reminders resume on their own
+     * instead of going quiet until someone opens Settings and notices.
+     */
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      const { key, enabled } = await api('/push/vapid-public-key', { retries: 2 }).catch(() => ({}));
+      if (!enabled || !key) return { registered: false };
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key),
+      }).catch(() => null);
+      if (!subscription) return { registered: false };
+    }
 
     await api('/push/subscribe', { method: 'POST', body: subscription.toJSON() });
     await syncServiceWorker();

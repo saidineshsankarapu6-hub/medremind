@@ -16,6 +16,7 @@ import Admin from './pages/Admin.jsx';
 import Settings from './pages/Settings.jsx';
 import Onboarding, { needsPermissionSetup } from './pages/Onboarding.jsx';
 import { PatientContext } from './patient.js';
+import { clearCache, readLastUser, writeCache, writeLastUser } from './cache.js';
 import { ErrorBox } from './components/Ui.jsx';
 
 /*
@@ -66,8 +67,17 @@ const TABS = [
 ];
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  /*
+   * Start from the last known user rather than from nothing.
+   *
+   * Firebase takes about a second to confirm a stored session, and the app
+   * used to show a splash for that whole time before deciding what to render.
+   * Since a returning user is overwhelmingly the common case, their screen is
+   * drawn immediately and corrected if Firebase disagrees — which it does only
+   * when the session really has ended.
+   */
+  const [user, setUser] = useState(() => readLastUser());
+  const [loading, setLoading] = useState(() => !readLastUser());
   const [authError, setAuthError] = useState(null);
   // Set while retrying a slow server, so a cold start reads as "waking up"
   // rather than as a failed sign-in.
@@ -92,7 +102,12 @@ export default function App() {
 
     return watchAuth(async (fbUser) => {
       if (!fbUser) {
+        // Firebase is authoritative — if it says nobody is signed in, the
+        // optimistic user from the last session has to go, along with the
+        // screens cached for them.
         setUser(null);
+        writeLastUser(null);
+        clearCache();
         setViewing(null);
         setLoading(false);
         setConnecting(null);
@@ -104,8 +119,13 @@ export default function App() {
        * loading state, not a login screen. Without this the retry loop below
        * runs while the login form is still on screen — which is exactly what
        * made a slow server look like a failed password.
+       *
+       * A returning user is exempt: their screen is already on display from
+       * the last session, and replacing it with a spinner to fetch a profile
+       * that almost certainly has not changed would undo the point of drawing
+       * it early.
        */
-      setLoading(true);
+      setUser((current) => { if (!current) setLoading(true); return current; });
 
       try {
         /*
@@ -117,14 +137,31 @@ export default function App() {
          * thirty seconds — not a bad password. Treating it as a login failure
          * is what made sign-in look broken until the page was reloaded.
          */
-        const { user } = await api('/auth/me', {
-          signupHints: signupHints.current,
-          retries: 5,
-          onRetry: ({ attempt, of }) => setConnecting({ attempt, of }),
-        });
+        /*
+         * The profile and today's doses are fetched together rather than one
+         * after the other. They are independent — both only need the token —
+         * and running them in series meant the dashboard could not start
+         * loading until the profile had already come back, adding a whole
+         * round trip to every first sign-in.
+         *
+         * The doses are allowed to fail: they are an optimisation, and the
+         * dashboard will fetch them itself if this misses.
+         */
+        const [me, today] = await Promise.all([
+          api('/auth/me', {
+            signupHints: signupHints.current,
+            retries: 5,
+            onRetry: ({ attempt, of }) => setConnecting({ attempt, of }),
+          }),
+          api('/doses/today', { retries: 2 }).catch(() => null),
+        ]);
+
+        const { user } = me;
         signupHints.current = null;
         setConnecting(null);
+        if (today) writeCache(user.id, 'today', today);
         setUser(user);
+        writeLastUser(user);
         setAuthError(null);
         await syncServiceWorker();
         // Rebind this browser's push subscription to whoever just signed in,
@@ -154,6 +191,7 @@ export default function App() {
       });
       setConnecting(null);
       setUser(user);
+      writeLastUser(user);
       await syncServiceWorker();
       ensurePushRegistration();
     } catch (err) {
@@ -191,6 +229,8 @@ export default function App() {
 
   async function handleSignOut() {
     await signOut().catch(() => {});
+    writeLastUser(null);
+    clearCache();
     setUser(null);
     setViewing(null);
     navigate('/');
