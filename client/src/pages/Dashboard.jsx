@@ -3,13 +3,23 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { doseSentence, speak, voiceEnabled } from '../voice.js';
-import { Card, Empty, ErrorBox, Loading, StatusPill, formatTime } from '../components/Ui.jsx';
+import { Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
 
+/*
+ * The day as a timeline rather than a list.
+ *
+ * A list of doses tells you what exists; a timeline tells you where you are in
+ * the day — what has passed, what is happening now, what is still ahead. That
+ * is the question someone actually opens this app to answer, and the shape
+ * carries it without anyone having to read a word.
+ */
 export default function Dashboard() {
   const { patientId, canEdit, displayName, viewing, refreshKey, refresh } = usePatient();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [justLogged, setJustLogged] = useState(null);
+  const [tick, setTick] = useState(0);
   const spokenRef = useRef(new Set());
 
   const load = useCallback(async () => {
@@ -23,11 +33,12 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
-  // Poll so a dose logged on another device (or by the reminder buttons)
-  // shows up here without a manual reload.
+  // Refresh from the server occasionally, but re-render every 30s so the
+  // countdown stays honest without hammering the API.
   useEffect(() => {
-    const id = setInterval(load, 60_000);
-    return () => clearInterval(id);
+    const slow = setInterval(load, 120_000);
+    const fast = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => { clearInterval(slow); clearInterval(fast); };
   }, [load]);
 
   // Speak a dose the moment it becomes due, once per dose per session.
@@ -36,8 +47,7 @@ export default function Dashboard() {
     const nowMinutes = timeToMinutes(data.serverTime);
     for (const dose of data.doses) {
       const key = `${dose.scheduleId}-${data.date}`;
-      if (dose.status !== 'pending') continue;
-      if (timeToMinutes(dose.time) > nowMinutes) continue;
+      if (dose.status !== 'pending' || timeToMinutes(dose.time) > nowMinutes) continue;
       if (spokenRef.current.has(key)) continue;
       spokenRef.current.add(key);
       speak(doseSentence(dose));
@@ -51,11 +61,14 @@ export default function Dashboard() {
     setError(null);
     try {
       const res = await api('/doses/log', {
-        method: 'POST',
-        patientId,
+        method: 'POST', patientId,
         body: { scheduleId: dose.scheduleId, status, date: data.date },
       });
-      setData((d) => ({ ...d, doses: res.doses, summary: summarise(res.doses) }));
+      if (status === 'taken') {
+        setJustLogged(dose.scheduleId);
+        setTimeout(() => setJustLogged(null), 1200);
+      }
+      setData((d) => ({ ...d, doses: res.doses, summary: res.summary ?? d.summary }));
       refresh();
     } catch (err) {
       setError(err);
@@ -71,7 +84,7 @@ export default function Dashboard() {
       const res = await api('/doses/log', {
         method: 'DELETE', patientId, body: { scheduleId: dose.scheduleId, date: data.date },
       });
-      setData((d) => ({ ...d, doses: res.doses, summary: summarise(res.doses) }));
+      setData((d) => ({ ...d, doses: res.doses, summary: res.summary ?? d.summary }));
       refresh();
     } catch (err) {
       setError(err);
@@ -81,38 +94,33 @@ export default function Dashboard() {
   }
 
   if (error && !data) return <ErrorBox error={error} onRetry={load} />;
-  if (!data) return <Loading label="Loading today's medicines…" />;
+  if (!data) return <Loading label="Loading today…" />;
 
   const { doses, summary, nextDose, lowStock } = data;
-  const done = summary.taken + summary.skipped;
   const progress = summary.total ? Math.round((summary.taken / summary.total) * 100) : 0;
+  const nowMinutes = timeToMinutes(data.serverTime);
+  const allDone = summary.total > 0 && summary.taken + summary.skipped === summary.total;
 
   return (
     <>
-      <header className="page-head">
-        <div>
+      <header className="hero">
+        <div className="hero-text">
+          <p className="hero-date">{longDate(data.date)}</p>
           <h1>{greeting()}, {displayName.split(' ')[0]}</h1>
-          <p className="muted">{longDate(data.date)}</p>
         </div>
+        <ProgressRing pct={progress} label={`${summary.taken}/${summary.total}`} />
       </header>
 
       <ErrorBox error={error} />
 
-      <Card className="summary">
-        <div className="ring" style={{ '--pct': progress }} role="img" aria-label={`${progress}% of today's doses taken`}>
-          <span>{progress}<small>%</small></span>
-        </div>
-        <div className="summary-detail">
-          <p className="summary-count">{summary.taken} of {summary.total} taken</p>
-          {summary.missed > 0 && <p className="warn">{summary.missed} missed</p>}
-          {summary.skipped > 0 && <p className="muted">{summary.skipped} skipped</p>}
-          {nextDose
-            ? <p className="muted">Next: {nextDose.medicineName} at {formatTime(nextDose.time)}</p>
-            : done === summary.total && summary.total > 0
-              ? <p className="ok">All done for today</p>
-              : null}
-        </div>
-      </Card>
+      <NextUp
+        next={nextDose}
+        nowMinutes={nowMinutes}
+        allDone={allDone}
+        total={summary.total}
+        missed={summary.missed}
+        tick={tick}
+      />
 
       {lowStock.length > 0 && (
         <div className="alert warn">
@@ -124,60 +132,167 @@ export default function Dashboard() {
 
       {doses.length === 0 ? (
         <Empty
-          title="No medicines scheduled today"
-          hint={canEdit ? 'Add a medicine and we will remind you at the right time.' : undefined}
+          title="Nothing scheduled today"
+          hint={canEdit ? 'Add a medicine and MedRemind will remind you at the right time.' : undefined}
           action={canEdit && <Link className="primary button" to="/medicines/new">Add a medicine</Link>}
         />
       ) : (
-        <ul className="dose-list">
+        <ol className="timeline">
           {doses.map((dose) => (
-            <li key={dose.scheduleId} className={`dose ${dose.status}`}>
-              <div className="dose-time">{formatTime(dose.time)}</div>
-              <div className="dose-body">
-                <div className="dose-title">
-                  <strong>{dose.medicineName}</strong>
-                  <StatusPill status={dose.status} />
-                </div>
-                <p className="muted">
-                  {[dose.dosage, dose.quantity > 1 ? `${dose.quantity} units` : null, dose.instructions]
-                    .filter(Boolean).join(' · ') || 'No extra instructions'}
-                </p>
+            <li
+              key={dose.scheduleId}
+              className={[
+                'tl-item', dose.status,
+                justLogged === dose.scheduleId ? 'flash' : '',
+                dose.status === 'pending' && timeToMinutes(dose.time) <= nowMinutes ? 'now' : '',
+              ].filter(Boolean).join(' ')}
+            >
+              <div className="tl-rail" aria-hidden="true">
+                <span className="tl-node">{dose.status === 'taken' && <TickIcon />}</span>
               </div>
 
-              {canEdit && (
-                <div className="dose-actions">
-                  {dose.isLogged ? (
-                    <button type="button" className="ghost" disabled={busyId === dose.scheduleId} onClick={() => undo(dose)}>
-                      Undo
-                    </button>
-                  ) : (
-                    <>
-                      <button type="button" className="primary small" disabled={busyId === dose.scheduleId} onClick={() => log(dose, 'taken')}>
-                        Taken
-                      </button>
-                      <button type="button" className="ghost small" disabled={busyId === dose.scheduleId} onClick={() => log(dose, 'skipped')}>
-                        Skip
-                      </button>
-                    </>
-                  )}
+              <div className="tl-body">
+                <div className="tl-head">
+                  <span className="tl-time">{formatTime(dose.time)}</span>
+                  <StatusChip status={dose.status} />
                 </div>
-              )}
+
+                <h3 className="tl-name">{dose.medicineName}</h3>
+                <p className="tl-detail">
+                  {[dose.dosage, dose.quantity > 1 ? `${dose.quantity} units` : null, dose.instructions]
+                    .filter(Boolean).join(' · ') || 'No extra details'}
+                </p>
+
+                {canEdit && (
+                  <div className="tl-actions">
+                    {dose.isLogged ? (
+                      <button type="button" className="ghost small" disabled={busyId === dose.scheduleId}
+                        onClick={() => undo(dose)}>
+                        Undo
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="primary small" disabled={busyId === dose.scheduleId}
+                          onClick={() => log(dose, 'taken')}>
+                          <TickIcon /> Taken
+                        </button>
+                        <button type="button" className="ghost small" disabled={busyId === dose.scheduleId}
+                          onClick={() => log(dose, 'skipped')}>
+                          Not now
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </li>
           ))}
-        </ul>
+        </ol>
       )}
     </>
   );
 }
 
-function summarise(doses) {
-  return {
-    total: doses.length,
-    taken: doses.filter((d) => d.status === 'taken').length,
-    skipped: doses.filter((d) => d.status === 'skipped').length,
-    missed: doses.filter((d) => d.status === 'missed').length,
-    pending: doses.filter((d) => d.status === 'pending').length,
-  };
+/** The day's progress, as a ring that fills. */
+function ProgressRing({ pct, label }) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="ring2" role="img" aria-label={`${pct}% of today's doses taken`}>
+      <svg viewBox="0 0 64 64" width="64" height="64">
+        <circle cx="32" cy="32" r={r} className="ring2-track" />
+        <circle
+          cx="32" cy="32" r={r} className="ring2-fill"
+          strokeDasharray={c} strokeDashoffset={c - (c * pct) / 100}
+        />
+      </svg>
+      <span className="ring2-label">{label}</span>
+    </div>
+  );
+}
+
+/**
+ * The single most useful line on the screen: what happens next, and when.
+ * Everything else on this page is history or detail.
+ */
+function NextUp({ next, nowMinutes, allDone, total, missed }) {
+  if (total === 0) return null;
+
+  if (allDone) {
+    return (
+      <div className="nextup done">
+        <span className="nextup-icon"><TickIcon /></span>
+        <div>
+          <strong>All done for today</strong>
+          <p className="muted">Every dose has been accounted for.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!next) {
+    return (
+      <div className={missed > 0 ? 'nextup overdue' : 'nextup'}>
+        <span className="nextup-icon"><ClockIcon /></span>
+        <div>
+          <strong>{missed > 0 ? `${missed} dose${missed > 1 ? 's' : ''} still waiting` : 'Nothing else today'}</strong>
+          <p className="muted">
+            {missed > 0 ? 'Mark them taken once you have.' : 'Your next dose is tomorrow.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const mins = timeToMinutes(next.time) - nowMinutes;
+  return (
+    <div className="nextup">
+      <span className="nextup-icon"><ClockIcon /></span>
+      <div>
+        <strong>{next.medicineName} {relative(mins)}</strong>
+        <p className="muted">
+          {formatTime(next.time)}
+          {next.dosage ? ` · ${next.dosage}` : ''}
+          {next.instructions ? ` · ${next.instructions}` : ''}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StatusChip({ status }) {
+  const label = {
+    taken: 'Taken', skipped: 'Not now', missed: 'Overdue',
+    pending: 'Due', upcoming: 'Later',
+  }[status] ?? status;
+  return <span className={`chip-status ${status}`}>{label}</span>;
+}
+
+function TickIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+      strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12.5 9.5 18 20 6.5" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5.2l3.2 2" />
+    </svg>
+  );
+}
+
+/** "in 25 minutes", "in 2 hours" — friendlier than a bare clock time. */
+function relative(mins) {
+  if (mins <= 0) return 'is due now';
+  if (mins < 60) return `in ${mins} minute${mins === 1 ? '' : 's'}`;
+  const h = Math.round(mins / 60);
+  return `in ${h} hour${h === 1 ? '' : 's'}`;
 }
 
 function timeToMinutes(hhmm) {
