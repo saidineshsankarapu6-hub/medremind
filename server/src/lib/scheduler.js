@@ -36,7 +36,14 @@ const DUE_WINDOW_MINUTES = 6;
 const REPEAT_EVERY_MINUTES = Number(process.env.REMINDER_REPEAT_MINUTES || 5);
 const REPEAT_WINDOW_MINUTES = Number(process.env.REMINDER_REPEAT_WINDOW_MINUTES || 120);
 
-export async function runTick() {
+/**
+ * One reminder pass.
+ *
+ * `clock` exists so the repeat schedule can be tested by stepping through a
+ * simulated morning rather than waiting two real hours; production always uses
+ * the real one.
+ */
+export async function runTick({ clock = nowInTz } = {}) {
   const started = Date.now();
   // Cached: schedules change a few times a week, not sixty times an hour.
   // See schedulecache.js for why this matters on the free tier.
@@ -48,7 +55,7 @@ export async function runTick() {
   // limits, and a tick has a whole minute to finish.
   for (const user of people) {
     try {
-      await tickUser(user, result);
+      await tickUser(user, result, clock);
     } catch (err) {
       result.errors += 1;
       console.error(`[scheduler] user ${user.id} failed:`, err.message);
@@ -59,8 +66,8 @@ export async function runTick() {
   return result;
 }
 
-async function tickUser(user, result) {
-  const now = nowInTz(user.timezone);
+async function tickUser(user, result, clock = nowInTz) {
+  const now = clock(user.timezone);
   const { medicines } = user;
   const weekday = weekdayOf(now.date);
 

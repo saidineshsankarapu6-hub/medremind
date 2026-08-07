@@ -164,6 +164,10 @@ button, .button, input, select, textarea, a, .card, .dose, [tabindex] {
 }
 .section-note { margin-top: -6px; }
 
+/* One column by default; the desktop rules turn this into two. */
+.dash-grid { display: flex; flex-direction: column; gap: 14px; }
+.dash-side { display: flex; flex-direction: column; gap: 14px; }
+
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   display: flex; justify-content: space-around;
@@ -711,4 +715,126 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 @keyframes tick-in {
   from { transform: scale(0.7); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- Password reveal ---------- */
+.field-with-action { position: relative; display: block; }
+.field-with-action input { padding-right: 46px; }
+.field-action {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; min-height: 36px; padding: 0;
+  border: 0; background: transparent; color: var(--muted);
+  border-radius: 9px; display: grid; place-items: center;
+}
+.field-action:hover { color: var(--accent); background: var(--accent-wash); }
+.field-action[aria-pressed='true'] { color: var(--accent); }
+.field-action:active { transform: translateY(-50%); }
+
+/* ============================================================================
+ * Desktop
+ *
+ * A phone layout stretched across a monitor reads as an unfinished website:
+ * a narrow column of content with a bottom bar sitting far from the pointer,
+ * in a place no desktop app puts navigation. So beyond 900px the same markup
+ * is restyled — the tab bar becomes a sidebar, content gains width, and the
+ * dashboard uses the second column it now has room for.
+ *
+ * Restyled rather than re-rendered: one set of markup means the two layouts
+ * cannot drift apart, and dragging a window across the breakpoint never lands
+ * between two designs.
+ * ========================================================================== */
+
+.nav-brand { display: none; }
+
+@media (min-width: 900px) {
+  :root { --sidebar-w: 232px; }
+
+  .app { padding-bottom: 0; padding-left: var(--sidebar-w); min-height: 100vh; }
+
+  /* Bottom bar becomes a sidebar. */
+  .tabbar {
+    top: 0; bottom: 0; right: auto; width: var(--sidebar-w);
+    flex-direction: column; justify-content: flex-start; gap: 4px;
+    border-top: 0; border-right: 1px solid var(--border);
+    padding: 20px 14px calc(20px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+
+  .nav-brand {
+    display: flex; align-items: center; gap: 11px;
+    padding: 4px 10px 22px; flex: none;
+  }
+  .nav-mark {
+    width: 34px; height: 34px; border-radius: 11px; flex: none; position: relative;
+    background: linear-gradient(140deg, var(--accent-bright), var(--accent-strong));
+  }
+  .nav-mark::before, .nav-mark::after {
+    content: ''; position: absolute; inset: 0; margin: auto;
+    background: #fff; border-radius: 2px;
+  }
+  .nav-mark::before { width: 15px; height: 4.5px; }
+  .nav-mark::after { width: 4.5px; height: 15px; }
+  .nav-wordmark {
+    font-size: 1.0625rem; font-weight: 750; letter-spacing: -0.02em; color: var(--text);
+  }
+
+  /* Icon beside label, the way desktop navigation reads. */
+  .tab {
+    flex: none; flex-direction: row; justify-content: flex-start;
+    gap: 12px; padding: 10px 12px; font-size: 0.9375rem; border-radius: 11px;
+    width: 100%;
+  }
+  .tab:hover { background: var(--grid); color: var(--text); }
+  .tab-icon { width: 22px; height: 22px; background: none !important; }
+  .tab.active { background: var(--accent-wash-2); color: var(--accent-strong); }
+  .tab.active .tab-icon { background: none; color: var(--accent-strong); }
+
+  .content { max-width: 940px; padding: 32px 32px 40px; gap: 18px; }
+  .viewing-banner { padding-left: 32px; padding-right: 32px; }
+
+  /*
+   * The dashboard gains a second column: the timeline keeps the width it needs
+   * to stay readable, and the day's summary moves alongside instead of pushing
+   * the first dose below the fold.
+   */
+  .dash-grid {
+    display: grid; grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 22px; align-items: start;
+  }
+  /* The summary reads first on a phone, so it comes first in the DOM; on a
+     desktop it belongs in the right-hand column, which order handles without
+     a second copy of the markup. */
+  .dash-side { order: 2; position: sticky; top: 32px; }
+  .dash-main { order: 1; }
+  .hero h1 { font-size: 1.9rem; }
+
+  /* Lists that were one-per-row on a phone use the width. */
+  .medicines-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .medicines-grid > .card { margin: 0; }
+
+  .auth, .onboard-inner { max-width: 460px; }
+  .auth-card { padding: 26px; }
+
+  /* A full-width primary button is right on a phone, where it is a thumb
+     target; at 460px wide it just looks unfinished. */
+  .tl-actions { justify-content: flex-start; }
+  .tl-actions .primary { flex: 0 0 auto; min-width: 132px; }
+  .form-actions { justify-content: flex-end; }
+  .form-actions button { flex: 0 0 auto; min-width: 150px; }
+
+  /* Pointer devices can hover, so cards may lift; touch screens cannot. */
+  .card, .tl-body { transition: box-shadow 0.18s ease, transform 0.18s ease; }
+  .tl-item:not(.taken):not(.skipped) .tl-body:hover { transform: translateY(-1px); }
+}
+
+@media (min-width: 1240px) {
+  .content { max-width: 1080px; }
+  .dash-grid { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+
+/* A pointer gets hover affordances; a touch screen should not, since the
+   styles stick after a tap and look like a stuck selection. */
+@media (hover: none) {
+  .ghost:hover:not(:disabled), .chip:hover, .tab:hover { background: inherit; }
 }

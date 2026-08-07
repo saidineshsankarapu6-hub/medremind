@@ -36,11 +36,26 @@ export async function requireAuth(req, res, next) {
    * genuine token problems are 401; anything else is reported as retryable.
    */
   let decoded;
-  const checkRevoked = needsRevocationCheck(
-    // The uid is inside the token, so peek at it before verifying to decide
-    // whether this request owes a revocation check.
-    (() => { try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).sub; } catch { return null; } })(),
-  );
+  const checkRevoked = (() => {
+    // The claims are read before verifying only to decide whether this request
+    // owes a revocation check; nothing is trusted until verifyIdToken runs.
+    let claims = null;
+    try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); } catch { /* malformed */ }
+    if (!claims?.sub) return true;
+
+    /*
+     * A token issued moments ago cannot have been revoked before it existed,
+     * so checking is pure latency. This matters because the very first request
+     * after signing in always carries a brand-new token — exactly the moment
+     * the user is watching a spinner — and it was costing ~570ms there.
+     */
+    const ageSeconds = Date.now() / 1000 - (claims.iat ?? 0);
+    if (ageSeconds >= 0 && ageSeconds < 120) {
+      markRevocationChecked(claims.sub);
+      return false;
+    }
+    return needsRevocationCheck(claims.sub);
+  })();
 
   try {
     decoded = await firebaseAuth.verifyIdToken(token, checkRevoked);

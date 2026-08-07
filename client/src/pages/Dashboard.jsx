@@ -132,23 +132,33 @@ export default function Dashboard() {
 
       <ErrorBox error={error} />
 
-      <NextUp
-        next={nextDose}
-        nowMinutes={nowMinutes}
-        allDone={allDone}
-        total={summary.total}
-        missed={summary.missed}
-        tick={tick}
-      />
+      {/*
+        * Two columns on a desktop, one on a phone. The summary sits beside the
+        * timeline on a wide screen rather than above it, so the first dose is
+        * visible without scrolling; CSS decides, so there is no second layout
+        * to keep in step.
+        */}
+      <div className="dash-grid">
+        <div className="dash-side">
+          <NextUp
+            next={nextDose}
+            nowMinutes={nowMinutes}
+            allDone={allDone}
+            total={summary.total}
+            missed={summary.missed}
+            tick={tick}
+          />
 
-      {lowStock.length > 0 && (
-        <div className="alert warn">
-          <strong>Running low.</strong>{' '}
-          {lowStock.map((m) => `${m.name} (${m.stockCount} left)`).join(', ')}.{' '}
-          <Link to="/medicines">Record a refill</Link>
+          {lowStock.length > 0 && (
+            <div className="alert warn">
+              <strong>Running low.</strong>{' '}
+              {lowStock.map((m) => `${m.name} (${m.stockCount} left)`).join(', ')}.{' '}
+              <Link to="/medicines">Record a refill</Link>
+            </div>
+          )}
         </div>
-      )}
 
+        <div className="dash-main">
       {doses.length === 0 ? (
         <Empty
           title="Nothing scheduled today"
@@ -208,6 +218,8 @@ export default function Dashboard() {
           ))}
         </ol>
       )}
+        </div>
+      </div>
     </>
   );
 }

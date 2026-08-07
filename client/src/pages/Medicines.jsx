@@ -53,6 +53,7 @@ export default function Medicines() {
 
       <ErrorBox error={error} />
 
+      {/* One column on a phone, two once there is room — see .medicines-grid. */}
       {medicines.length === 0 ? (
         <Empty
           title="No medicines yet"
@@ -60,7 +61,8 @@ export default function Medicines() {
           action={canEdit && <Link className="primary button" to="/medicines/new">Add a medicine</Link>}
         />
       ) : (
-        medicines.map((m) => (
+        <div className="medicines-grid">
+        {medicines.map((m) => (
           <Card key={m.id} className="medicine">
             <div className="medicine-head">
               <div>
@@ -101,7 +103,8 @@ export default function Medicines() {
               )}
             </div>
           </Card>
-        ))
+        ))}
+        </div>
       )}
 
       {refillFor && (

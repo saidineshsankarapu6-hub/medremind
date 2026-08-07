@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { api, ensurePushRegistration, syncServiceWorker } from './api.js';
 import { firebaseConfigured, signOut, watchAuth } from './firebase.js';
@@ -6,18 +6,27 @@ import { speak, voiceEnabled } from './voice.js';
 
 import Auth from './pages/Auth.jsx';
 import Dashboard from './pages/Dashboard.jsx';
-import Medicines from './pages/Medicines.jsx';
-import MedicineForm from './pages/MedicineForm.jsx';
-import Scan from './pages/Scan.jsx';
-import History from './pages/History.jsx';
-import Analytics from './pages/Analytics.jsx';
-import Care from './pages/Care.jsx';
-import Admin from './pages/Admin.jsx';
-import Settings from './pages/Settings.jsx';
 import Onboarding, { needsPermissionSetup } from './pages/Onboarding.jsx';
+
+/*
+ * Only the first screen someone sees is in the initial bundle.
+ *
+ * Sign-in, permissions and today's doses are what every launch needs; the
+ * charts, history, admin console and prescription scanner are not, and
+ * shipping them upfront made everyone wait for code most sessions never run.
+ * They load on first visit and are cached from then on.
+ */
+const Medicines = lazy(() => import('./pages/Medicines.jsx'));
+const MedicineForm = lazy(() => import('./pages/MedicineForm.jsx'));
+const Scan = lazy(() => import('./pages/Scan.jsx'));
+const History = lazy(() => import('./pages/History.jsx'));
+const Analytics = lazy(() => import('./pages/Analytics.jsx'));
+const Care = lazy(() => import('./pages/Care.jsx'));
+const Admin = lazy(() => import('./pages/Admin.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
 import { PatientContext } from './patient.js';
 import { clearCache, readLastUser, writeCache, writeLastUser } from './cache.js';
-import { ErrorBox } from './components/Ui.jsx';
+import { ErrorBox, Loading } from './components/Ui.jsx';
 
 /*
  * Line icons drawn inline rather than pulled from an icon font: five glyphs
@@ -208,6 +217,31 @@ export default function App() {
     return () => window.removeEventListener('medremind:signed-out', onSignedOut);
   }, []);
 
+  /*
+   * Keep reminders switched on without the user having to think about it.
+   *
+   * Push subscriptions expire on their own, a browser can drop one after an
+   * update, and clearing site data wipes it — none of which the user sees. The
+   * result is an app that looks fine and silently stops reminding anyone. So
+   * whenever the app is brought back to the foreground, the subscription is
+   * re-asserted. It is a no-op when everything is already in order, and it
+   * never prompts: permission is only ever requested from a button.
+   */
+  useEffect(() => {
+    if (!user) return undefined;
+
+    const reassert = () => {
+      if (document.visibilityState === 'visible') ensurePushRegistration();
+    };
+    reassert();
+    document.addEventListener('visibilitychange', reassert);
+    window.addEventListener('focus', reassert);
+    return () => {
+      document.removeEventListener('visibilitychange', reassert);
+      window.removeEventListener('focus', reassert);
+    };
+  }, [user]);
+
   /* The service worker relays pushes so the page can speak them and refresh. */
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
@@ -314,6 +348,7 @@ export default function App() {
         )}
 
         <main className="content">
+          <Suspense fallback={<Loading label="Loading…" />}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/medicines" element={<Medicines />} />
@@ -327,9 +362,21 @@ export default function App() {
             <Route path="/settings" element={<Settings onSignOut={handleSignOut} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </main>
 
         <nav className="tabbar">
+          {/*
+            * The same nav serves both layouts: a bottom bar on a phone, a
+            * sidebar on a desktop. One set of markup, restyled — so there is
+            * no breakpoint at which the two can drift apart, and resizing a
+            * window never lands between two designs.
+            */}
+          <div className="nav-brand" aria-hidden="true">
+            <span className="nav-mark" />
+            <span className="nav-wordmark">MedRemind</span>
+          </div>
+
           {TABS.map((tab) => (
             <NavLink
               key={tab.to}
