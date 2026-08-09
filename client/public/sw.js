@@ -12,11 +12,16 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
  * API because a service worker is killed between pushes and loses any state.
  */
 self.addEventListener('message', (event) => {
-  const { type, token, apiBase } = event.data ?? {};
+  const { type, token, apiBase, refreshToken, apiKey } = event.data ?? {};
   if (type === 'SET_AUTH') {
     event.waitUntil(
       caches.open(AUTH_CACHE).then((cache) =>
-        cache.put(AUTH_KEY, new Response(JSON.stringify({ token, apiBase: apiBase ?? '' }))),
+        cache.put(AUTH_KEY, new Response(JSON.stringify({
+          token,
+          apiBase: apiBase ?? '',
+          refreshToken: refreshToken ?? null,
+          apiKey: apiKey ?? null,
+        }))),
       ),
     );
   }
@@ -24,6 +29,45 @@ self.addEventListener('message', (event) => {
     event.waitUntil(caches.open(AUTH_CACHE).then((cache) => cache.delete(AUTH_KEY)));
   }
 });
+
+/**
+ * Trade the refresh token for a fresh ID token, and remember it.
+ *
+ * The ID token handed over at sign-in lasts an hour. The page renews it
+ * silently, but a worker woken by a push at 8am has had no page running since
+ * last night, so its copy is always stale by the time it matters. This is the
+ * same exchange the SDK performs, against the same public endpoint.
+ *
+ * Returns the new token, or null if the session is genuinely over.
+ */
+async function refreshAuth(auth) {
+  if (!auth?.refreshToken || !auth?.apiKey) return null;
+
+  try {
+    const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${auth.apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(auth.refreshToken)}`,
+    });
+    if (!res.ok) return null;
+
+    const body = await res.json();
+    const token = body.id_token;
+    if (!token) return null;
+
+    const next = {
+      ...auth,
+      token,
+      // Google may hand back a rotated refresh token; keep whichever is current.
+      refreshToken: body.refresh_token || auth.refreshToken,
+    };
+    const cache = await caches.open(AUTH_CACHE);
+    await cache.put(AUTH_KEY, new Response(JSON.stringify(next)));
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 async function getAuth() {
   const cache = await caches.open(AUTH_CACHE);
@@ -100,21 +144,44 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 async function logDose(payload, status) {
-  const auth = await getAuth();
+  let auth = await getAuth();
   if (!auth) {
-    // Not signed in on this device any more — fall back to opening the app.
-    return self.clients.openWindow('/');
+    /*
+     * Signed out on this device. Opening a window used to be the fallback, but
+     * it lands on a blank browser tab — and an error page outright if the app
+     * is not reachable, which is not an answer to "did my dose get recorded?".
+     * Say so in the place the question was asked.
+     */
+    await self.registration.showNotification('Open MedRemind to record that dose', {
+      body: 'You are signed out on this device, so it could not be saved automatically.',
+      icon: '/icon-192.png', tag: 'medremind-auth', data: payload,
+    });
+    return undefined;
   }
 
-  try {
-    const res = await fetch(`${auth.apiBase}/api/doses/log`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
-      body: JSON.stringify({ scheduleId: payload.scheduleId, status, date: payload.date }),
-    });
+  const send = (token) => fetch(`${auth.apiBase}/api/doses/log`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ scheduleId: payload.scheduleId, status, date: payload.date }),
+  });
 
-    // A Firebase ID token lasts an hour, so a stale one is expected rather than
-    // exceptional — send the user to the app to finish the job.
+  try {
+    let res = await send(auth.token);
+
+    /*
+     * An hour-old ID token is the normal case here, not an edge case: the
+     * worker was last handed one when a page was open, and the whole purpose
+     * of this button is to work when none is. Renew and try once more before
+     * troubling the patient.
+     */
+    if (res.status === 401) {
+      const renewed = await refreshAuth(auth);
+      if (renewed) {
+        auth = renewed;
+        res = await send(renewed.token);
+      }
+    }
+
     if (res.status === 401) {
       await self.registration.showNotification('Please open MedRemind', {
         body: 'Your session needs refreshing before that dose can be recorded.',

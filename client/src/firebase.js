@@ -114,6 +114,18 @@ export async function idToken(force = false) {
   return auth.currentUser ? auth.currentUser.getIdToken(force) : null;
 }
 
+/**
+ * The long-lived refresh token for the signed-in user, if there is one.
+ *
+ * Handed to the service worker so it can renew an expired ID token on its own.
+ * Without it the notification action buttons stop working an hour after the
+ * app was last open, which for a reminder people act on from the lock screen
+ * means most of the time.
+ */
+export function currentRefreshToken() {
+  return auth?.currentUser?.refreshToken ?? null;
+}
+
 /** Firebase error codes are not user-facing text. Translate the common ones. */
 export function friendlyAuthError(err) {
   const code = err?.code ?? '';

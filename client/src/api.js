@@ -1,4 +1,4 @@
-import { idToken, signOut } from './firebase.js';
+import { idToken, signOut, currentRefreshToken } from './firebase.js';
 
 /*
  * All API calls go through here so that:
@@ -335,7 +335,29 @@ export async function syncServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const token = await idToken().catch(() => null);
   const registration = await serviceWorkerReady();
-  registration?.active?.postMessage(
-    token ? { type: 'SET_AUTH', token, apiBase: BASE } : { type: 'CLEAR_AUTH' },
-  );
+
+  if (!token) {
+    registration?.active?.postMessage({ type: 'CLEAR_AUTH' });
+    return;
+  }
+
+  /*
+   * The refresh token travels with the ID token.
+   *
+   * An ID token lasts an hour. The SDK renews it silently, but only while a
+   * page is open — and the entire point of a push reminder is that the app is
+   * closed. So the worker was handed a token that had expired long before the
+   * 8am dose arrived, and Taken did nothing. With the refresh token it can
+   * mint a new one itself, as the SDK would have.
+   *
+   * It stays in the Cache API under the worker's own origin, reachable only by
+   * this origin's scripts — the same place the SDK keeps it in IndexedDB.
+   */
+  registration?.active?.postMessage({
+    type: 'SET_AUTH',
+    token,
+    apiBase: BASE,
+    refreshToken: currentRefreshToken(),
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? null,
+  });
 }
