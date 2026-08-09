@@ -4,6 +4,7 @@ import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz, addDays } from '../lib/time.js';
 import { readPrescription, aiEnabled, provider, activeModel } from '../lib/prescription.js';
+import { MIN_STOCK } from '../lib/stock.js';
 
 const router = Router();
 
@@ -91,8 +92,11 @@ router.post('/confirm', requireEdit, wrap(async (req, res) => {
     if (m.stockCount === null || m.stockCount === undefined || m.stockCount === '') {
       return res.status(400).json({ error: `Enter how many units of ${m.name} you were given` });
     }
-    if (!Number.isInteger(Number(m.stockCount)) || Number(m.stockCount) < 0) {
+    if (!Number.isInteger(Number(m.stockCount))) {
       return res.status(400).json({ error: `Units for ${m.name} must be a whole number` });
+    }
+    if (Number(m.stockCount) < MIN_STOCK) {
+      return res.status(400).json({ error: `Enter at least ${MIN_STOCK} units for ${m.name}` });
     }
   }
 

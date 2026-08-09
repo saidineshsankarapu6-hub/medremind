@@ -40,7 +40,36 @@ export async function api(path, {
   let attempt = 0;
 
   for (;;) {
-    const token = await idToken(refreshedToken);
+    /*
+     * Minting the token is itself a network call: once the cached one is over
+     * an hour old the SDK has to reach Google to refresh it. That call can
+     * fail exactly like any other, and when it did the raw Firebase error —
+     * "Firebase: Error (auth/network-request-failed)." — escaped this whole
+     * loop, skipping every retry and landing on the dashboard as an error
+     * panel. A momentary drop in signal is not a broken session, so it is
+     * treated as the network failure it is and retried below.
+     */
+    let token = null;
+    let tokenFailed = false;
+    try {
+      token = await idToken(refreshedToken);
+    } catch {
+      tokenFailed = true;
+    }
+
+    if (tokenFailed) {
+      if (attempt < retries) {
+        attempt += 1;
+        const wait = Math.min(1000 * 2 ** (attempt - 1), 4000);
+        onRetry?.({ attempt, of: retries, status: 0, waitMs: wait });
+        await sleep(wait);
+        continue;
+      }
+      throw new ApiError(
+        'Could not reach the network to verify your sign-in. Check your connection and try again.',
+        0,
+      );
+    }
 
     const headers = {
       ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),

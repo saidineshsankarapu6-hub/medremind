@@ -5,6 +5,8 @@ import { usePatient } from '../patient.js';
 import { Card, ErrorBox, Loading } from '../components/Ui.jsx';
 
 const FORMS = ['tablet', 'capsule', 'syrup', 'injection', 'drops', 'inhaler', 'cream', 'other'];
+// Kept in step with MIN_STOCK in server/src/lib/stock.js, which is authoritative.
+const MIN_STOCK = 4;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ALL_DAYS = 127;
 
@@ -89,8 +91,12 @@ export default function MedicineForm() {
       return;
     }
 
-    if (form.stockCount === '' || Number(form.stockCount) < 0) {
+    if (form.stockCount === '') {
       setError('Enter how many units you have. It is what lets MedRemind warn you before they run out.');
+      return;
+    }
+    if (Number(form.stockCount) < MIN_STOCK) {
+      setError(`Enter at least ${MIN_STOCK} units. Fewer than that and it is already time to see your doctor.`);
       return;
     }
 
@@ -136,7 +142,9 @@ export default function MedicineForm() {
         <div className="field-row">
           <label>
             Dose
-            <input value={form.dosage} onChange={(e) => set('dosage', e.target.value)} placeholder="500 mg" />
+            {/* A low strength as the example: plenty of common medicines start
+                at 10 mg or less, and a "500 mg" hint makes those look wrong. */}
+            <input value={form.dosage} onChange={(e) => set('dosage', e.target.value)} placeholder="10 mg" />
           </label>
           <label>
             Form
@@ -235,14 +243,14 @@ export default function MedicineForm() {
           <label>
             How many do you have now?
             <input
-              type="number" min="0" step="1" required
+              type="number" min={MIN_STOCK} step="1" required
               value={form.stockCount}
               onChange={(e) => set('stockCount', e.target.value)}
               placeholder="30"
               // The browser's own "Please fill out this field" gives no reason
               // to bother, and this field looks skippable. Say what it buys.
               onInvalid={(e) => e.target.setCustomValidity(
-                'Enter how many you have, so MedRemind can tell you to see your doctor before they run out.',
+                `Enter how many you have (at least ${MIN_STOCK}), so MedRemind can tell you to see your doctor before they run out.`,
               )}
               onInput={(e) => e.target.setCustomValidity('')}
             />

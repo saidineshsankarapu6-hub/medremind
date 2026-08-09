@@ -13,6 +13,16 @@ import { weekdayOf, addDays } from './time.js';
  * masks and per-dose quantities.
  */
 
+/**
+ * Fewest units a person may enter for a medicine.
+ *
+ * Not zero. Recording a medicine you have none of describes a problem rather
+ * than a course of treatment, and anything below this is nearly always a slip
+ * or a placeholder. Logged doses still take the tally below it — the floor
+ * governs what may be typed, not what the count may fall to.
+ */
+export const MIN_STOCK = 4;
+
 /** Units this medicine consumes on a given calendar date. */
 export function unitsOnDate(medicine, date) {
   if (!medicine.active) return 0;

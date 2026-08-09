@@ -4,6 +4,9 @@ import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, ErrorBox, formatTime } from '../components/Ui.jsx';
 
+// Kept in step with MIN_STOCK in server/src/lib/stock.js, which is authoritative.
+const MIN_STOCK = 4;
+
 // Phone photos are 3-12 MB, well past what the vision model accepts, and the
 // upload is slow over mobile data. Resizing in the browser costs nothing and
 // keeps enough resolution to read handwriting.
@@ -100,6 +103,14 @@ export default function Scan() {
       setError(
         `Enter how many units you were given for ${missing.map((m) => m.name).join(', ')}. `
         + 'It is what lets MedRemind warn you to see your doctor before they run out.',
+      );
+      return;
+    }
+
+    const tooFew = medicines.filter((m) => Number(m.stockCount) < MIN_STOCK);
+    if (tooFew.length > 0) {
+      setError(
+        `Enter at least ${MIN_STOCK} units for ${tooFew.map((m) => m.name).join(', ')}.`,
       );
       return;
     }
@@ -218,7 +229,7 @@ export default function Scan() {
               <label className="units-given">
                 How many did you get?
                 <input
-                  type="number" min="0" step="1"
+                  type="number" min={MIN_STOCK} step="1"
                   value={m.stockCount ?? ''}
                   onChange={(e) => setUnits(i, e.target.value)}
                   placeholder="e.g. 30"

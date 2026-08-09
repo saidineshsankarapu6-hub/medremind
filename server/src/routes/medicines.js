@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz } from '../lib/time.js';
+import { MIN_STOCK } from '../lib/stock.js';
 
 const router = Router();
 router.use(requireAuth, wrap(resolvePatient));
@@ -39,8 +40,16 @@ function validate(body) {
   if (stockCount === null || stockCount === undefined || stockCount === '') {
     return 'Enter how many units you have — it is what tells you when to see your doctor for a repeat';
   }
-  if (!Number.isInteger(Number(stockCount)) || Number(stockCount) < 0) {
-    return 'Units left must be a whole number, zero or more';
+  if (!Number.isInteger(Number(stockCount))) return 'Units must be a whole number';
+  /*
+   * A floor rather than zero. Recording a medicine you have none of describes
+   * a problem, not a course of treatment, and a count below MIN_STOCK is
+   * almost always a slip or a placeholder. Doses taken still decrement stock
+   * past this on their own — the floor governs what a person may type, not
+   * what the tally may reach.
+   */
+  if (Number(stockCount) < MIN_STOCK) {
+    return `Enter at least ${MIN_STOCK} units — if you have fewer than that, it is already time to see your doctor`;
   }
   if (Number(stockCount) > 100000) return 'That is more units than seems likely — please check';
 

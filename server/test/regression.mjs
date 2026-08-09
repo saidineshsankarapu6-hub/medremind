@@ -19,7 +19,7 @@ import { runTick } from '../src/lib/scheduler.js';
 import { invalidate } from '../src/lib/schedulecache.js';
 import { invalidateUser } from '../src/lib/authcache.js';
 import { addDays, nowInTz } from '../src/lib/time.js';
-import { daysOfStockLeft } from '../src/lib/stock.js';
+import { daysOfStockLeft, MIN_STOCK } from '../src/lib/stock.js';
 
 const API = process.env.REGRESS_API ?? 'http://localhost:4000/api';
 const TZ = 'Asia/Kolkata';
@@ -209,12 +209,30 @@ try {
         schedules: [{ time: '09:00' }],
       },
     });
-    check('zero is allowed — an empty box is a real answer', zero.status < 300,
-      `got ${zero.status}`);
-    if (zero.status < 300) {
-      const id = (zero.body.medicine ?? zero.body).id;
+    check('zero units is rejected', zero.status === 400, `got ${zero.status}`);
+
+    const belowFloor = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Nearly out', startDate: TODAY, stockCount: MIN_STOCK - 1,
+        schedules: [{ time: '09:00' }],
+      },
+    });
+    check(`fewer than ${MIN_STOCK} units is rejected`, belowFloor.status === 400,
+      `got ${belowFloor.status}`);
+
+    const atFloor = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'At the floor', startDate: TODAY, stockCount: MIN_STOCK,
+        schedules: [{ time: '09:00' }],
+      },
+    });
+    check(`exactly ${MIN_STOCK} units is accepted`, atFloor.status < 300, `got ${atFloor.status}`);
+    if (atFloor.status < 300) {
+      const id = (atFloor.body.medicine ?? atFloor.body).id;
       created.medicines.push(id);
-      await call(aliceToken, `/medicines/${id}`, { method: 'DELETE' });
+      await call(aliceToken, `/medicines/${id}?hard=true`, { method: 'DELETE' });
     }
   }
 

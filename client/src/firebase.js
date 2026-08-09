@@ -54,6 +54,15 @@ if (auth) setPersistence(auth, browserLocalPersistence).catch(() => {});
 export const authReady = auth
   ? new Promise((resolve) => {
     const stop = onAuthStateChanged(auth, () => { stop(); resolve(); }, () => { stop(); resolve(); });
+    /*
+     * Restoring from persistence is local and takes milliseconds, so this
+     * should never fire. It exists because everything that needs a token now
+     * waits on this promise: if the callback somehow never came, the app
+     * would sit there forever with no error and no way out. Five seconds
+     * then carry on — an unauthenticated request that gets a clean 401 is a
+     * far better failure than a permanent silent hang.
+     */
+    setTimeout(() => { stop(); resolve(); }, 5000);
   })
   : Promise.resolve();
 
