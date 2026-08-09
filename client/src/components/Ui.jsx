@@ -58,3 +58,25 @@ export function formatDate(dateStr, todayStr) {
   }
   return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 }
+
+/**
+ * Whole days between two YYYY-MM-DD dates.
+ *
+ * Counted through UTC so that a daylight-saving change inside the range cannot
+ * turn a two-day gap into 1.96 days and round it to the wrong number — the
+ * dates are calendar days in the patient's own timezone, not instants.
+ */
+export function daysUntil(from, to) {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+}
+
+/** "in 2 days" / "tomorrow" / "today", for a date that is not in the past. */
+export function relativeDay(days) {
+  if (days <= 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  if (days < 7) return `in ${days} days`;
+  if (days < 14) return 'next week';
+  return `in ${Math.round(days / 7)} weeks`;
+}

@@ -7,6 +7,9 @@
     <meta name="description" content="Medicine reminders that actually reach you." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
+    <!-- Without this the browser silently requests /favicon.ico and logs a 404
+         on every page load. Point it at an icon that already exists. -->
+    <link rel="icon" type="image/png" href="/icon-192.png" />
     <title>MedRemind</title>
   </head>
   <body>

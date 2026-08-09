@@ -21,9 +21,16 @@ router.get('/today', wrap(async (req, res) => {
   const now = nowInTz(tz);
   const date = DATE_RE.test(req.query.date ?? '') ? req.query.date : now.date;
 
-  const [doses, lowStock] = await Promise.all([
+  /*
+   * The next appointment rides along with the day's doses rather than costing
+   * the dashboard a second round trip. It is the busiest screen in the app and
+   * the one people open half-awake; one request is the difference between it
+   * feeling instant and feeling like a web page.
+   */
+  const [doses, lowStock, appointments] = await Promise.all([
     dosesForDate(req.patientId, date, tz),
     store.lowStockMedicines(req.patientId),
+    store.listAppointments(req.patientId, { from: now.date }),
   ]);
 
   const nextDose = doses
@@ -39,6 +46,7 @@ router.get('/today', wrap(async (req, res) => {
     lowStock: lowStock.map((m) => ({
       id: m.id, name: m.name, stockCount: m.stockCount, refillThreshold: m.refillThreshold,
     })),
+    nextAppointment: appointments[0] ?? null,
     summary: summarise(doses),
   });
 }));

@@ -62,6 +62,7 @@ export const medicines = (uid) => userDoc(uid).collection('medicines');
 export const doseLogs = (uid) => userDoc(uid).collection('doseLogs');
 export const contacts = (uid) => userDoc(uid).collection('contacts');
 export const pushSubs = (uid) => userDoc(uid).collection('pushSubs');
+export const appointments = (uid) => userDoc(uid).collection('appointments');
 
 /** Care links are top-level so they can be queried from either side. */
 export const careLinks = () => db.collection('careLinks');

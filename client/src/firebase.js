@@ -11,6 +11,7 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   onIdTokenChanged,
+  onAuthStateChanged,
 } from 'firebase/auth';
 
 /*
@@ -37,6 +38,24 @@ export const auth = firebaseConfigured ? getAuth(app) : null;
 // Keep the session across restarts — a reminder app the user must log into
 // every morning is a reminder app they stop using.
 if (auth) setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+/*
+ * Resolves once Firebase has finished restoring a stored session.
+ *
+ * `auth.currentUser` is null for a few hundred milliseconds after a page load
+ * while the SDK reads persistence, and null is indistinguishable from "signed
+ * out". Anything that asked for a token in that window got none, sent an
+ * unauthenticated request, collected a 401 and signed the user out — which is
+ * what made a simple refresh throw people back to the login screen.
+ *
+ * onAuthStateChanged fires exactly once with the restored user (or null when
+ * there genuinely isn't one), so it is the honest "auth is ready" signal.
+ */
+export const authReady = auth
+  ? new Promise((resolve) => {
+    const stop = onAuthStateChanged(auth, () => { stop(); resolve(); }, () => { stop(); resolve(); });
+  })
+  : Promise.resolve();
 
 /* ---------- Sign-in ---------- */
 
@@ -79,7 +98,11 @@ export function watchAuth(callback) {
  * before treating a 401 as a real rejection.
  */
 export async function idToken(force = false) {
-  return auth?.currentUser ? auth.currentUser.getIdToken(force) : null;
+  if (!auth) return null;
+  // Never answer "no token" merely because the session has not been read back
+  // from storage yet — see authReady.
+  await authReady;
+  return auth.currentUser ? auth.currentUser.getIdToken(force) : null;
 }
 
 /** Firebase error codes are not user-facing text. Translate the common ones. */

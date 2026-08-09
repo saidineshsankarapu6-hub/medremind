@@ -10,6 +10,7 @@ import pushRoutes from './routes/push.js';
 import careRoutes from './routes/care.js';
 import adminRoutes from './routes/admin.js';
 import prescriptionRoutes from './routes/prescription.js';
+import appointmentRoutes from './routes/appointments.js';
 import { runTick, pruneOldSends, startInternalScheduler } from './lib/scheduler.js';
 import { pushEnabled } from './lib/push.js';
 import { aiEnabled, provider as aiProvider, activeModel } from './lib/prescription.js';
@@ -84,6 +85,7 @@ app.use('/api/push', pushRoutes);
 app.use('/api/care', careRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/prescription', prescriptionRoutes);
+app.use('/api/appointments', appointmentRoutes);
 
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 

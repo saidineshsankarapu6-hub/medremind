@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { doseSentence, speak, voiceEnabled } from '../voice.js';
-import { Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
+import { Empty, ErrorBox, Loading, formatTime, formatDate, daysUntil, relativeDay } from '../components/Ui.jsx';
 import { readCache, writeCache } from '../cache.js';
 
 /*
@@ -115,7 +115,7 @@ export default function Dashboard() {
   if (error && !data) return <ErrorBox error={error} onRetry={load} />;
   if (!data) return <Loading label="Loading today…" />;
 
-  const { doses, summary, nextDose, lowStock } = data;
+  const { doses, summary, nextDose, lowStock, nextAppointment } = data;
   const progress = summary.total ? Math.round((summary.taken / summary.total) * 100) : 0;
   const nowMinutes = timeToMinutes(data.serverTime);
   const allDone = summary.total > 0 && summary.taken + summary.skipped === summary.total;
@@ -148,6 +148,10 @@ export default function Dashboard() {
             missed={summary.missed}
             tick={tick}
           />
+
+          {nextAppointment && (
+            <NextAppointment appointment={nextAppointment} today={data.date} />
+          )}
 
           {lowStock.length > 0 && (
             <div className="alert warn">
@@ -239,6 +243,52 @@ function ProgressRing({ pct, label }) {
       </svg>
       <span className="ring2-label">{label}</span>
     </div>
+  );
+}
+
+/**
+ * The next doctor's visit, kept deliberately small.
+ *
+ * It sits under the dose card because an appointment days away must not
+ * outrank a tablet due in ten minutes — but it is the thing people most often
+ * forget, so it earns a permanent line rather than living one tap away.
+ */
+function NextAppointment({ appointment, today }) {
+  const days = daysUntil(today, appointment.date);
+  const when = relativeDay(days);
+  const soon = days <= 2;
+
+  return (
+    <Link className="next-appt" to="/appointments">
+      <span className="next-appt-icon"><StethoscopeIcon /></span>
+      <div>
+        <strong>
+          {appointment.doctorName}
+          {soon ? ` — ${when}` : ''}
+        </strong>
+        <p className="muted">
+          {[
+            formatDate(appointment.date, today)
+              + (appointment.time ? ` at ${formatTime(appointment.time)}` : ''),
+            // Already said in the heading when it is imminent.
+            soon ? null : when,
+            appointment.specialty,
+          ].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+    </Link>
+  );
+}
+
+function StethoscopeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+      strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3v6a4 4 0 0 0 8 0V3" />
+      <path d="M4.5 3h3M12.5 3h3" />
+      <path d="M10 13v2a5 5 0 0 0 5 5 4 4 0 0 0 4-4v-1.5" />
+      <circle cx="19" cy="12" r="2.2" />
+    </svg>
   );
 }
 

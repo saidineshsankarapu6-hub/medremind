@@ -1,6 +1,6 @@
 import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
-  careLinks, reminderSends, doseLogId, FieldValue,
+  careLinks, reminderSends, appointments, doseLogId, FieldValue,
 } from './firestore.js';
 import { invalidate as invalidateScheduleCache } from './schedulecache.js';
 import { cacheProfile, getCachedProfile, invalidateUser } from './authcache.js';
@@ -505,4 +505,96 @@ export async function pruneReminderSends(beforeDate) {
   snap.docs.forEach((d) => batch.delete(d.ref));
   await batch.commit();
   return snap.size;
+}
+
+
+/* ------------------------------------------------------------------ *
+ * Doctor appointments
+ * ------------------------------------------------------------------ */
+
+function toAppointment(snap) {
+  const d = snap.data();
+  return {
+    id: snap.id,
+    doctorName: d.doctorName,
+    specialty: d.specialty ?? null,
+    date: d.date,                       // YYYY-MM-DD, the patient's local day
+    time: d.time ?? null,               // HH:MM, optional
+    location: d.location ?? null,
+    notes: d.notes ?? null,
+    remindDaysBefore: d.remindDaysBefore ?? 2,
+    status: d.status ?? 'scheduled',    // scheduled | done | cancelled
+    // "manual" if the patient entered it; "suggested" if the app proposed it
+    // because a medicine is about to run out.
+    source: d.source ?? 'manual',
+    medicineId: d.medicineId ?? null,
+  };
+}
+
+export async function listAppointments(uid, { includePast = false, from = null } = {}) {
+  const snap = await appointments(uid).get();
+  return snap.docs
+    .map(toAppointment)
+    .filter((a) => includePast || (a.status === 'scheduled' && (!from || a.date >= from)))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+}
+
+export async function getAppointment(uid, id) {
+  const snap = await appointments(uid).doc(id).get();
+  return snap.exists ? toAppointment(snap) : null;
+}
+
+export async function createAppointment(uid, data) {
+  const ref = appointments(uid).doc();
+  const payload = {
+    doctorName: data.doctorName.trim(),
+    date: data.date,
+    remindDaysBefore: Number(data.remindDaysBefore) >= 0 ? Number(data.remindDaysBefore) : 2,
+    status: 'scheduled',
+    source: data.source ?? 'manual',
+    createdAt: FieldValue.serverTimestamp(),
+  };
+  // Optional fields are omitted rather than stored as null — see medicineFields.
+  for (const key of ['specialty', 'time', 'location', 'notes', 'medicineId']) {
+    const value = data[key];
+    if (value !== null && value !== undefined && value !== '') payload[key] = value;
+  }
+  await ref.set(payload);
+  invalidateScheduleCache();
+  return getAppointment(uid, ref.id);
+}
+
+export async function updateAppointment(uid, id, data) {
+  const existing = await getAppointment(uid, id);
+  if (!existing) return null;
+
+  const payload = {
+    doctorName: data.doctorName.trim(),
+    date: data.date,
+    remindDaysBefore: Number(data.remindDaysBefore) >= 0 ? Number(data.remindDaysBefore) : 2,
+    status: data.status ?? existing.status,
+  };
+  for (const key of ['specialty', 'time', 'location', 'notes']) {
+    const value = data[key];
+    const empty = value === null || value === undefined || value === '';
+    payload[key] = empty ? FieldValue.delete() : value;
+  }
+
+  await appointments(uid).doc(id).update(payload);
+  invalidateScheduleCache();
+  return getAppointment(uid, id);
+}
+
+export async function setAppointmentStatus(uid, id, status) {
+  await appointments(uid).doc(id).update({ status });
+  invalidateScheduleCache();
+  return getAppointment(uid, id);
+}
+
+export async function deleteAppointment(uid, id) {
+  const ref = appointments(uid).doc(id);
+  if (!(await ref.get()).exists) return false;
+  await ref.delete();
+  invalidateScheduleCache();
+  return true;
 }

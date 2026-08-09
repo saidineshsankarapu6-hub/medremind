@@ -62,7 +62,8 @@ service cloud.firestore {
       allow read, write: if false;
 
       // ---- Everything belonging to a user --------------------------------
-      // Medicines, dose history, emergency contacts, push subscriptions.
+      // Medicines, dose history, appointments, emergency contacts, push
+      // subscriptions.
       // Denied here so no browser can enumerate another person's records.
       match /{subcollection=**} {
         allow read, write: if false;

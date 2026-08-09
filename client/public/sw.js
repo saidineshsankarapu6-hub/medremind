@@ -82,16 +82,20 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // Plain tap: focus the app, or open it.
+  // Plain tap: focus the app on the screen the notification is about.
+  const path = payload.type === 'appointment' ? '/appointments'
+    : payload.type === 'refill' ? '/medicines'
+    : '/';
+
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clients) {
       if ('focus' in client) {
-        client.postMessage({ type: 'OPEN_DOSE', payload });
+        client.postMessage({ type: 'OPEN_PATH', payload, path });
         return client.focus();
       }
     }
-    return self.clients.openWindow('/');
+    return self.clients.openWindow(path);
   })());
 });
 

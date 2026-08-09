@@ -4,6 +4,7 @@ import { alertContacts } from './notify.js';
 import { nowInTz, toMinutes, weekdayOf, addDays } from './time.js';
 import { dosesForDate, consecutiveMissed } from './doses.js';
 import { getSchedules, cacheStatus } from './schedulecache.js';
+import { needingConsultation, describeCover } from './stock.js';
 
 /*
  * A free Render instance sleeps when idle, so an internal cron cannot be
@@ -36,6 +37,16 @@ const DUE_WINDOW_MINUTES = 6;
 const REPEAT_EVERY_MINUTES = Number(process.env.REMINDER_REPEAT_MINUTES || 5);
 const REPEAT_WINDOW_MINUTES = Number(process.env.REMINDER_REPEAT_WINDOW_MINUTES || 120);
 
+/*
+ * How much warning to give before a medicine runs out. Seven days is enough
+ * notice to get a doctor's appointment and a repeat prescription — warning on
+ * the last tablet would be accurate and useless.
+ */
+const CONSULT_LEAD_DAYS = Number(process.env.CONSULT_LEAD_DAYS || 7);
+// Appointment reminders arrive at a civil hour rather than whenever the tick
+// happens to run.
+const APPOINTMENT_HOUR = Number(process.env.APPOINTMENT_REMINDER_HOUR || 9);
+
 /**
  * One reminder pass.
  *
@@ -43,19 +54,19 @@ const REPEAT_WINDOW_MINUTES = Number(process.env.REMINDER_REPEAT_WINDOW_MINUTES 
  * simulated morning rather than waiting two real hours; production always uses
  * the real one.
  */
-export async function runTick({ clock = nowInTz } = {}) {
+export async function runTick({ clock = nowInTz, send = sendToUser } = {}) {
   const started = Date.now();
   // Cached: schedules change a few times a week, not sixty times an hour.
   // See schedulecache.js for why this matters on the free tier.
   const people = await getSchedules(store);
 
-  const result = { patients: people.length, due: 0, escalations: 0, refills: 0, alerts: 0, errors: 0, reads: 0 };
+  const result = { patients: people.length, due: 0, escalations: 0, refills: 0, appointments: 0, alerts: 0, errors: 0, reads: 0 };
 
   // Sequential rather than parallel: the free Firestore tier has modest write
   // limits, and a tick has a whole minute to finish.
   for (const user of people) {
     try {
-      await tickUser(user, result, clock);
+      await tickUser(user, result, clock, send);
     } catch (err) {
       result.errors += 1;
       console.error(`[scheduler] user ${user.id} failed:`, err.message);
@@ -66,9 +77,9 @@ export async function runTick({ clock = nowInTz } = {}) {
   return result;
 }
 
-async function tickUser(user, result, clock = nowInTz) {
+async function tickUser(user, result, clock = nowInTz, send = sendToUser) {
   const now = clock(user.timezone);
-  const { medicines } = user;
+  const { medicines, appointments = [] } = user;
   const weekday = weekdayOf(now.date);
 
   /*
@@ -104,10 +115,14 @@ async function tickUser(user, result, clock = nowInTz) {
     }
   }
 
-  const lowStock = medicines.filter((m) => m.stockCount !== null && m.stockCount <= m.refillThreshold);
+  const runningOut = needingConsultation(medicines, now.date, CONSULT_LEAD_DAYS);
   const needsEscalationCheck = now.minutes % 30 === 0; // costly; hourly-ish is enough
+  const isAppointmentHour = Math.floor(now.minutes / 60) === APPOINTMENT_HOUR
+    && now.minutes % 60 < REPEAT_EVERY_MINUTES;
+  const hasAppointmentWork = isAppointmentHour && appointments.length > 0;
 
-  if (candidates.length === 0 && lowStock.length === 0 && !needsEscalationCheck) return;
+  if (candidates.length === 0 && runningOut.length === 0
+      && !hasAppointmentWork && !needsEscalationCheck) return;
 
   // Only now is a read justified: something is genuinely due.
   const logs = await store.getDoseLogsForDate(user.id, now.date);
@@ -146,27 +161,88 @@ async function tickUser(user, result, clock = nowInTz) {
         : null,
     };
 
-    await sendToUser(user.id, payload);
+    await send(user.id, payload);
     await store.markSent(user.id, s.id, now.date, kind);
     result[first ? 'due' : 'escalations'] += 1;
   }
 
-  for (const med of lowStock) {
+  /*
+   * Running low is reported in days rather than tablets, because that is what
+   * decides whether there is still time to see a doctor. Five tablets is three
+   * weeks of a weekly dose and one day of a four-times-daily one, so a count
+   * alone tells the patient nothing actionable.
+   */
+  for (const { medicine: med, daysLeft, runsOut } of runningOut) {
     if (await store.alreadySent(user.id, med.id, now.date, 'refill')) continue;
-    await sendToUser(user.id, {
+
+    const urgent = daysLeft <= 2;
+    await send(user.id, {
       type: 'refill',
-      title: `Refill needed: ${med.name}`,
-      body: `Only ${med.stockCount} left. Time to reorder.`,
+      title: daysLeft <= 0
+        ? `${med.name} has run out`
+        : `${med.name} ${describeCover(daysLeft)}`,
+      body: daysLeft <= 0
+        ? 'See your doctor for a repeat prescription.'
+        : `About ${med.stockCount} left. Book a doctor's appointment for a repeat prescription before ${runsOut}.`,
       medicineId: med.id,
       medicineName: med.name,
+      daysLeft,
+      runsOut,
+      urgent,
       speak: user.voiceEnabled
-        ? `You are running low on ${med.name}. Only ${med.stockCount} doses left.` : null,
+        ? `${med.name} ${describeCover(daysLeft)}. Consider booking a doctor's appointment for a repeat prescription.`
+        : null,
     });
     await store.markSent(user.id, med.id, now.date, 'refill', { medicineId: med.id });
     result.refills += 1;
   }
 
+  // Appointments are announced once a day at a civil hour, not the moment the
+  // tick happens to notice them.
+  if (isAppointmentHour) {
+    for (const appt of appointments) {
+      if (appt.status !== 'scheduled') continue;
+
+      const daysUntil = daysBetween(now.date, appt.date);
+      if (daysUntil < 0) continue; // already past
+
+      const lead = Number(appt.remindDaysBefore ?? 2);
+      // One reminder at the lead time, one on the morning of the appointment.
+      const kind = daysUntil === lead ? 'appt-lead' : daysUntil === 0 ? 'appt-today' : null;
+      if (!kind) continue;
+      if (await store.alreadySent(user.id, appt.id, now.date, kind)) continue;
+
+      const when = appt.time ? `${appt.date} at ${appt.time}` : appt.date;
+      await send(user.id, {
+        type: 'appointment',
+        kind,
+        title: daysUntil === 0
+          ? `Appointment today: ${appt.doctorName}`
+          : `Appointment in ${lead} day${lead === 1 ? '' : 's'}: ${appt.doctorName}`,
+        body: [appt.specialty, when, appt.location].filter(Boolean).join(' • '),
+        appointmentId: appt.id,
+        doctorName: appt.doctorName,
+        date: appt.date,
+        time: appt.time,
+        speak: user.voiceEnabled
+          ? daysUntil === 0
+            ? `You have an appointment today with ${appt.doctorName}${appt.time ? ` at ${appt.time}` : ''}.`
+            : `Reminder: you have an appointment with ${appt.doctorName} in ${lead} day${lead === 1 ? '' : 's'}.`
+          : null,
+      });
+      await store.markSent(user.id, appt.id, now.date, kind);
+      result.appointments += 1;
+    }
+  }
+
   if (needsEscalationCheck && await checkEscalation(user, now)) result.alerts += 1;
+}
+
+/** Whole days from one YYYY-MM-DD to another. Negative means already past. */
+function daysBetween(from, to) {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
 }
 
 /** Notify emergency contacts once a miss streak crosses the threshold. */

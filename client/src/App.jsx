@@ -16,6 +16,7 @@ import Onboarding, { needsPermissionSetup } from './pages/Onboarding.jsx';
  * shipping them upfront made everyone wait for code most sessions never run.
  * They load on first visit and are cached from then on.
  */
+const Appointments = lazy(() => import('./pages/Appointments.jsx'));
 const Medicines = lazy(() => import('./pages/Medicines.jsx'));
 const MedicineForm = lazy(() => import('./pages/MedicineForm.jsx'));
 const Scan = lazy(() => import('./pages/Scan.jsx'));
@@ -59,6 +60,14 @@ const Icon = {
       <path d="M4 20V10M10 20V5M16 20v-7M22 20H2" />
     </svg>
   ),
+  appointments: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <path d="M5 3v5.5a4.5 4.5 0 0 0 9 0V3" />
+      <path d="M3.5 3h3M12.5 3h3" />
+      <path d="M9.5 13v2.5a4.5 4.5 0 0 0 9 0V14" />
+      <circle cx="18.5" cy="12" r="2" />
+    </svg>
+  ),
   settings: () => (
     <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
       <circle cx="12" cy="12" r="3.2" />
@@ -70,6 +79,7 @@ const Icon = {
 const TABS = [
   { to: '/', label: 'Today', Icon: Icon.today },
   { to: '/medicines', label: 'Medicines', Icon: Icon.medicines },
+  { to: '/appointments', label: 'Doctor', Icon: Icon.appointments },
   { to: '/history', label: 'History', Icon: Icon.history },
   { to: '/analytics', label: 'Insights', Icon: Icon.insights },
   { to: '/settings', label: 'Settings', Icon: Icon.settings },
@@ -252,8 +262,9 @@ export default function App() {
         refresh();
       } else if (type === 'DOSE_LOGGED') {
         refresh();
-      } else if (type === 'OPEN_DOSE') {
-        navigate('/');
+      } else if (type === 'OPEN_PATH' || type === 'OPEN_DOSE') {
+        // Tapping a reminder lands on the screen it is about.
+        navigate(event.data.path ?? '/');
         refresh();
       }
     };
@@ -355,6 +366,7 @@ export default function App() {
             <Route path="/medicines/new" element={<MedicineForm />} />
             <Route path="/medicines/:id" element={<MedicineForm />} />
             <Route path="/scan" element={<Scan />} />
+            <Route path="/appointments" element={<Appointments />} />
             <Route path="/history" element={<History />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/care" element={<Care />} />

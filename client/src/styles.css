@@ -869,3 +869,70 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
      the timeline becoming uncomfortably wide. */
   .dash-grid { grid-template-columns: minmax(0, 700px) 340px; justify-content: start; }
 }
+
+/* ---------- Doctor appointments ---------- */
+
+/*
+ * The prompt to book sits above the appointment list, because the usual reason
+ * to see a doctor is that a prescription is running out — putting it here
+ * means the reason and the action are in the same place.
+ */
+.consult-card { border-left: 4px solid var(--warn-ink); }
+.consult-head { display: flex; gap: 12px; align-items: flex-start; }
+.consult-icon {
+  width: 38px; height: 38px; flex: none; border-radius: 11px;
+  display: grid; place-items: center;
+  background: var(--warn-wash); color: var(--warn-ink);
+}
+.consult-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.consult-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-sunk); border: 1px solid var(--border);
+}
+.consult-list li.urgent { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.consult-list p { margin: 2px 0 0; font-size: 0.8125rem; }
+
+.appt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+.appt {
+  display: grid; grid-template-columns: 58px 1fr; gap: 14px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 15px; box-shadow: var(--shadow);
+  border-left: 4px solid var(--border);
+}
+.appt.soon { border-left-color: var(--accent); }
+.appt.today { border-left-color: var(--missed); }
+
+/* A date block, so the day is readable at a glance rather than parsed. */
+.appt-when {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--accent-wash); color: var(--accent-strong);
+  border-radius: var(--radius-sm); padding: 8px 4px; height: fit-content;
+}
+.appt-day { font-size: 1.4rem; font-weight: 750; line-height: 1; }
+.appt-month { font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.appt-body { min-width: 0; }
+.appt-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.appt-notes {
+  font-size: 0.8125rem; color: var(--text-secondary);
+  background: var(--surface-sunk); border-radius: 8px; padding: 7px 10px; margin: 7px 0 0;
+}
+.appt-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.appt-modal { max-width: 430px; max-height: 88vh; overflow-y: auto; }
+
+/* The dashboard's compact view of the next appointment. */
+.next-appt {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius); padding: 13px 15px; box-shadow: var(--shadow);
+  text-decoration: none; color: inherit;
+}
+.next-appt:hover { box-shadow: var(--shadow-lift); }
+.next-appt-icon {
+  width: 38px; height: 38px; flex: none; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--accent-wash-2); color: var(--accent-strong);
+}
+.next-appt strong { display: block; font-size: 0.9375rem; }

@@ -55,19 +55,24 @@ export async function getSchedules(store) {
     const users = await store.listUsersForReminders();
 
     const loaded = await Promise.all(users.map(async (u) => {
-      const medicines = await store.listMedicines(u.id);
+      const [medicines, appointments] = await Promise.all([
+        store.listMedicines(u.id),
+        store.listAppointments(u.id),
+      ]);
       return {
         id: u.id,
         email: u.email,
+        name: u.name,
         timezone: u.timezone,
         voiceEnabled: u.voiceEnabled,
         medicines,
+        appointments,
       };
     }));
 
-    // Someone with no medicines can never have a dose due, so they are dropped
-    // rather than re-checked sixty times an hour.
-    entries = loaded.filter((u) => u.medicines.length > 0);
+    // Someone with neither medicines nor appointments can never have anything
+    // due, so they are dropped rather than re-checked sixty times an hour.
+    entries = loaded.filter((u) => u.medicines.length > 0 || u.appointments.length > 0);
     loadedAt = Date.now();
     inflight = null;
     return entries;

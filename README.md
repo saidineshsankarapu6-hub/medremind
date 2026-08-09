@@ -29,6 +29,10 @@ sends real notifications without needing the Play Store.
   proposes a schedule for you to review
 - **Voice reminders** — reads the medicine name aloud
 - **Refill reminders** — tracks how many you have left
+- **Doctor appointments** — book one and be reminded two days before and again
+  on the morning; the lead time is per appointment
+- **"Time to see your doctor"** — works out the date each medicine actually
+  runs out from its schedule, and prompts for a repeat prescription in advance
 - **Care circle** — share your record with family, a carer or a doctor
 - **Emergency contacts** — emailed if you miss several doses in a row
 - **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns
@@ -152,6 +156,21 @@ Open **http://localhost:5173** and create an account.
 > system"*, use `npm.cmd run dev`, or run this once:
 > `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`
 
+### Checking nothing has broken
+
+With the API running, in a second terminal:
+
+```
+cd server
+npm test
+```
+
+This exercises every feature over HTTP with real sign-ins — medicines, doses,
+history, analytics, appointments, run-out prediction, repeat reminders, the
+care circle, push registration and the admin console — plus the cases where one
+patient must *not* be able to reach another's records. It creates two throwaway
+accounts and deletes them at the end. Run it before deploying.
+
 ---
 
 ## Optional: prescription scanning
@@ -230,6 +249,14 @@ Put the Render URL in `client/.env`:
 ```
 VITE_API_URL=https://medremind-api.onrender.com
 ```
+
+This one is not optional. Without it the built app calls `/api` on the Hosting
+domain, where nothing answers — every screen fails while `firebase deploy`
+still reports success. To stop that shipping unnoticed, `npm run build` refuses
+to build when `VITE_API_URL` is empty or not `https`. (Testing the production
+build locally is the one case where same-origin is genuinely correct, because
+`vite preview` proxies `/api` — use `VITE_API_SAME_ORIGIN=true npm run build`
+there.)
 
 Then from the project folder:
 
