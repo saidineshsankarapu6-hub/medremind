@@ -86,6 +86,14 @@ router.post('/confirm', requireEdit, wrap(async (req, res) => {
     if (!Array.isArray(m.schedules) || m.schedules.length === 0) {
       return res.status(400).json({ error: `${m.name} has no reminder times` });
     }
+    // Same rule as adding by hand: without a count nothing can predict the
+    // run-out, so the medicine could never prompt a doctor's visit.
+    if (m.stockCount === null || m.stockCount === undefined || m.stockCount === '') {
+      return res.status(400).json({ error: `Enter how many units of ${m.name} you were given` });
+    }
+    if (!Number.isInteger(Number(m.stockCount)) || Number(m.stockCount) < 0) {
+      return res.status(400).json({ error: `Units for ${m.name} must be a whole number` });
+    }
   }
 
   const created = [];
@@ -97,7 +105,7 @@ router.post('/confirm', requireEdit, wrap(async (req, res) => {
       instructions: m.instructions ?? null,
       startDate: m.startDate || today,
       endDate: m.endDate ?? null,
-      stockCount: m.stockCount ?? null,
+      stockCount: Number(m.stockCount),
       refillThreshold: m.refillThreshold ?? 5,
       schedules: m.schedules,
     });

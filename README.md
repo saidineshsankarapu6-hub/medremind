@@ -32,7 +32,11 @@ sends real notifications without needing the Play Store.
 - **Doctor appointments** — book one and be reminded two days before and again
   on the morning; the lead time is per appointment
 - **"Time to see your doctor"** — works out the date each medicine actually
-  runs out from its schedule, and prompts for a repeat prescription in advance
+  runs out from its schedule and prompts for a repeat prescription about a week
+  *before* the last tablet, not after. Every medicine must carry a unit count
+  for exactly this reason: without one nothing can predict the run-out, and the
+  patient would never know the warning was missing. Scanned prescriptions get
+  the count derived from the stated course length, which you can correct.
 - **Care circle** — share your record with family, a carer or a doctor
 - **Emergency contacts** — emailed if you miss several doses in a row
 - **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns

@@ -51,6 +51,16 @@ router.get('/', wrap(async (req, res) => {
     summary: `${r.medicine.name} ${describeCover(r.daysLeft)}`,
   }));
 
+  /*
+   * Medicines carrying no unit count. A count is required when adding one now,
+   * but anything saved before that cannot be predicted and so can never raise
+   * a consultation warning. Silence there would be indistinguishable from
+   * "you have plenty left", so the UI names them and asks for the number.
+   */
+  const untracked = medicines
+    .filter((m) => m.stockCount === null || m.stockCount === undefined)
+    .map((m) => ({ medicineId: m.id, medicineName: m.name, dosage: m.dosage }));
+
   const upcoming = appointments.filter((a) => a.status === 'scheduled' && a.date >= today);
 
   res.json({
@@ -60,6 +70,8 @@ router.get('/', wrap(async (req, res) => {
     next: upcoming[0] ?? null,
     // Medicines whose supply is about to end, so the UI can offer to book.
     runningOut,
+    // Medicines that cannot be predicted at all until a count is entered.
+    untracked,
   });
 }));
 

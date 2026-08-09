@@ -166,6 +166,56 @@ try {
 
     const bad = await call(aliceToken, '/medicines', { method: 'POST', body: { name: '' } });
     check('a nameless medicine is rejected', bad.status === 400, `got ${bad.status}`);
+
+    /*
+     * The unit count is mandatory. It is the only input to the run-out
+     * prediction, so a medicine saved without one can never raise "see your
+     * doctor" — and nothing in the UI would reveal that the warning is
+     * missing.
+     */
+    const noStock = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Untracked', startDate: TODAY, schedules: [{ time: '09:00' }],
+      },
+    });
+    check('a medicine with no unit count is rejected', noStock.status === 400,
+      `got ${noStock.status}`);
+    check('and the reason mentions seeing the doctor',
+      /doctor/i.test(noStock.body?.error ?? ''), noStock.body?.error);
+
+    const negative = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Negative', startDate: TODAY, stockCount: -5,
+        schedules: [{ time: '09:00' }],
+      },
+    });
+    check('a negative unit count is rejected', negative.status === 400, `got ${negative.status}`);
+
+    const fractional = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Fractional', startDate: TODAY, stockCount: 2.5,
+        schedules: [{ time: '09:00' }],
+      },
+    });
+    check('a fractional unit count is rejected', fractional.status === 400, `got ${fractional.status}`);
+
+    const zero = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Empty box', startDate: TODAY, stockCount: 0,
+        schedules: [{ time: '09:00' }],
+      },
+    });
+    check('zero is allowed — an empty box is a real answer', zero.status < 300,
+      `got ${zero.status}`);
+    if (zero.status < 300) {
+      const id = (zero.body.medicine ?? zero.body).id;
+      created.medicines.push(id);
+      await call(aliceToken, `/medicines/${id}`, { method: 'DELETE' });
+    }
   }
 
   /* --------------------------------------------------------------- doses */
@@ -424,6 +474,64 @@ try {
     const forecast = await call(aliceToken, '/appointments/stock-forecast');
     check('the forecast endpoint answers', forecast.status === 200
       && Array.isArray(forecast.body.medicines), JSON.stringify(forecast.body).slice(0, 120));
+
+    /*
+     * A medicine entered by hand with a small count must raise the prompt
+     * *before* it runs out, not once it is empty — the whole point of the
+     * feature. Six tablets taken twice a day is three days of cover, well
+     * inside the warning window.
+     */
+    const soon = await call(aliceToken, '/medicines', {
+      method: 'POST',
+      body: {
+        name: 'Ramipril', dosage: '5 mg', startDate: TODAY, stockCount: 6,
+        schedules: [{ time: '08:00' }, { time: '20:00' }],
+      },
+    });
+    const soonMed = soon.body.medicine ?? soon.body;
+    created.medicines.push(soonMed?.id);
+
+    const prompt = await call(aliceToken, '/appointments');
+    const flagged = (prompt.body.runningOut ?? []).find((r) => r.medicineName === 'Ramipril');
+    check('a hand-entered medicine running low prompts a doctor visit', !!flagged,
+      JSON.stringify((prompt.body.runningOut ?? []).map((r) => r.medicineName)));
+    check('it warns while tablets remain, not after they are gone',
+      flagged?.daysLeft > 0 && flagged?.stockCount > 0,
+      `daysLeft=${flagged?.daysLeft} stock=${flagged?.stockCount}`);
+    check('it says which day they run out', !!flagged?.runsOut, String(flagged?.runsOut));
+
+    // Nothing is untracked any more, because a count is now compulsory.
+    check('no medicine is left without a count', (prompt.body.untracked ?? []).length === 0,
+      JSON.stringify(prompt.body.untracked));
+
+    // A scanned prescription follows the same rule — the count the AI derives
+    // from the course length can be corrected, but it cannot be left out.
+    const scanNoCount = await call(aliceToken, '/prescription/confirm', {
+      method: 'POST',
+      body: {
+        medicines: [{
+          name: 'Scanned', schedules: [{ time: '09:00', daysMask: 127, quantity: 1 }],
+        }],
+      },
+    });
+    check('a scanned medicine with no count is rejected too', scanNoCount.status === 400,
+      `got ${scanNoCount.status}`);
+
+    const scanned = await call(aliceToken, '/prescription/confirm', {
+      method: 'POST',
+      body: {
+        medicines: [{
+          name: 'Scanned', dosage: '10 mg', stockCount: 60, startDate: TODAY,
+          schedules: [
+            { time: '09:00', daysMask: 127, quantity: 1 },
+            { time: '21:00', daysMask: 127, quantity: 1 },
+          ],
+        }],
+      },
+    });
+    check('a scanned medicine with a count is saved', scanned.status < 300,
+      JSON.stringify(scanned.body).slice(0, 120));
+    if (scanned.status < 300) created.medicines.push(...(scanned.body.medicineIds ?? []));
   }
 
   /* ----------------------------------------------------- care and contacts */

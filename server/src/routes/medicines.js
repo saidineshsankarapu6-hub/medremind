@@ -25,6 +25,25 @@ function validate(body) {
   }
   const times = schedules.map((s) => s.time);
   if (new Set(times).size !== times.length) return 'Two reminders share the same time';
+
+  /*
+   * How many units are in hand is required, not optional.
+   *
+   * It is the only input the run-out prediction has. Without it a medicine can
+   * never raise "time to see your doctor", and the patient has no idea they
+   * are missing a warning — the app looks like it is watching for them when it
+   * is not. Asking one extra number at the point of adding a medicine is a far
+   * smaller cost than a prescription quietly running dry.
+   */
+  const { stockCount } = body;
+  if (stockCount === null || stockCount === undefined || stockCount === '') {
+    return 'Enter how many units you have — it is what tells you when to see your doctor for a repeat';
+  }
+  if (!Number.isInteger(Number(stockCount)) || Number(stockCount) < 0) {
+    return 'Units left must be a whole number, zero or more';
+  }
+  if (Number(stockCount) > 100000) return 'That is more units than seems likely — please check';
+
   return null;
 }
 

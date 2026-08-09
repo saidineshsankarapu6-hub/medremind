@@ -19,7 +19,7 @@ const PRESETS = [
 const blank = () => ({
   name: '', dosage: '', form: 'tablet', instructions: '',
   startDate: new Date().toISOString().slice(0, 10),
-  endDate: '', trackStock: false, stockCount: '', refillThreshold: 5,
+  endDate: '', stockCount: '', refillThreshold: 5,
   schedules: [{ time: '09:00', daysMask: ALL_DAYS, quantity: 1 }],
 });
 
@@ -45,7 +45,6 @@ export default function MedicineForm() {
           instructions: medicine.instructions ?? '',
           startDate: medicine.startDate,
           endDate: medicine.endDate ?? '',
-          trackStock: medicine.stockCount !== null,
           stockCount: medicine.stockCount ?? '',
           refillThreshold: medicine.refillThreshold ?? 5,
           schedules: medicine.schedules.map((s) => ({ time: s.time, daysMask: s.daysMask, quantity: s.quantity })),
@@ -90,6 +89,11 @@ export default function MedicineForm() {
       return;
     }
 
+    if (form.stockCount === '' || Number(form.stockCount) < 0) {
+      setError('Enter how many units you have. It is what lets MedRemind warn you before they run out.');
+      return;
+    }
+
     setBusy(true);
     try {
       const body = {
@@ -99,7 +103,7 @@ export default function MedicineForm() {
         instructions: form.instructions || null,
         startDate: form.startDate,
         endDate: form.endDate || null,
-        stockCount: form.trackStock && form.stockCount !== '' ? Number(form.stockCount) : null,
+        stockCount: form.stockCount === '' ? null : Number(form.stockCount),
         refillThreshold: Number(form.refillThreshold) || 5,
         schedules: form.schedules,
       };
@@ -222,23 +226,36 @@ export default function MedicineForm() {
           </label>
         </div>
 
-        <label className="checkbox">
-          <input type="checkbox" checked={form.trackStock} onChange={(e) => set('trackStock', e.target.checked)} />
-          Track how many I have left, and remind me to refill
-        </label>
-
-        {form.trackStock && (
-          <div className="field-row">
-            <label>
-              Units in hand
-              <input type="number" min="0" step="1" value={form.stockCount} onChange={(e) => set('stockCount', e.target.value)} placeholder="30" />
-            </label>
-            <label>
-              Warn me at
-              <input type="number" min="1" step="1" value={form.refillThreshold} onChange={(e) => set('refillThreshold', e.target.value)} />
-            </label>
-          </div>
-        )}
+        {/*
+          * Always asked, never optional. This number is the only thing that
+          * lets the app work out when the supply ends, and so the only thing
+          * that can tell someone to see their doctor before it does.
+          */}
+        <div className="field-row align-end">
+          <label>
+            How many do you have now?
+            <input
+              type="number" min="0" step="1" required
+              value={form.stockCount}
+              onChange={(e) => set('stockCount', e.target.value)}
+              placeholder="30"
+              // The browser's own "Please fill out this field" gives no reason
+              // to bother, and this field looks skippable. Say what it buys.
+              onInvalid={(e) => e.target.setCustomValidity(
+                'Enter how many you have, so MedRemind can tell you to see your doctor before they run out.',
+              )}
+              onInput={(e) => e.target.setCustomValidity('')}
+            />
+          </label>
+          <label>
+            Warn me at
+            <input type="number" min="1" step="1" value={form.refillThreshold} onChange={(e) => set('refillThreshold', e.target.value)} />
+          </label>
+        </div>
+        <p className="hint">
+          Counting what is left is how MedRemind knows when to tell you to book
+          a repeat prescription — about a week before you run out.
+        </p>
       </Card>
 
       <div className="form-actions">

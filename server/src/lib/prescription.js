@@ -350,13 +350,26 @@ function normalise(parsed) {
       if (guessed) warnings.push(`"${name}" was hard to read — check it against the prescription.`);
 
       const duration = Math.round(Number(m.durationDays));
+      const durationDays = duration > 0 && duration <= 365 ? duration : null;
+
+      /*
+       * How many units the course amounts to: "twice daily for 30 days" is 60
+       * tablets. Without a number here the medicine has no stock at all, so
+       * nothing can work out when it runs out and the patient is never told to
+       * see their doctor for a repeat — the one thing a scanned prescription
+       * most obviously implies. Only derived when the prescription actually
+       * states a duration; a guess would be worse than nothing, because a
+       * wrong count produces confidently wrong warnings.
+       */
+      const stockCount = durationDays ? durationDays * times.length : null;
 
       return {
         name,
         dosage: cleanField(m.dosage, 60),
         form: FORMS.includes(m.form) ? m.form : 'tablet',
         instructions: cleanField(m.instructions, 200),
-        durationDays: duration > 0 && duration <= 365 ? duration : null,
+        durationDays,
+        stockCount,
         confidence: guessed ? 'low' : ['high', 'medium', 'low'].includes(m.confidence) ? m.confidence : 'low',
         schedules: times.sort().map((time) => ({ time, daysMask: 127, quantity: 1 })),
       };

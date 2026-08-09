@@ -78,12 +78,32 @@ export default function Scan() {
     }
   }
 
+  /** Let the patient correct the unit count the AI worked out, or supply one. */
+  function setUnits(index, value) {
+    setProposal((p) => ({
+      ...p,
+      medicines: p.medicines.map((m, i) => (
+        i === index ? { ...m, stockCount: value === '' ? null : Number(value) } : m
+      )),
+    }));
+  }
+
   async function confirm() {
     const medicines = proposal.medicines.filter((_, i) => selected.has(i));
     if (medicines.length === 0) {
       setError('Select at least one medicine to add.');
       return;
     }
+
+    const missing = medicines.filter((m) => m.stockCount === null || m.stockCount === undefined);
+    if (missing.length > 0) {
+      setError(
+        `Enter how many units you were given for ${missing.map((m) => m.name).join(', ')}. `
+        + 'It is what lets MedRemind warn you to see your doctor before they run out.',
+      );
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
@@ -188,6 +208,27 @@ export default function Scan() {
               <ul className="schedule-chips">
                 {m.schedules.map((s, j) => <li key={j}><strong>{formatTime(s.time)}</strong></li>)}
               </ul>
+
+              {/*
+                * Worked out from the course length where the prescription
+                * stated one, and left empty where it did not — always shown
+                * either way, because the number is a count of what is actually
+                * in the packet and only the patient can confirm that.
+                */}
+              <label className="units-given">
+                How many did you get?
+                <input
+                  type="number" min="0" step="1"
+                  value={m.stockCount ?? ''}
+                  onChange={(e) => setUnits(i, e.target.value)}
+                  placeholder="e.g. 30"
+                />
+              </label>
+              <p className="hint">
+                {m.stockCount && m.durationDays
+                  ? `Worked out from ${m.durationDays} days at ${m.schedules.length} a day — correct it if the packet says otherwise.`
+                  : 'Needed so you can be told to see your doctor before these run out.'}
+              </p>
             </Card>
           ))}
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, Empty, ErrorBox, Loading, daysUntil, formatDate } from '../components/Ui.jsx';
@@ -59,7 +60,7 @@ export default function Appointments() {
   if (error && !data) return <ErrorBox error={error} onRetry={load} />;
   if (!data) return <Loading label="Loading appointments…" />;
 
-  const { upcoming, runningOut, today } = data;
+  const { upcoming, runningOut, untracked = [], today } = data;
 
   return (
     <>
@@ -114,6 +115,23 @@ export default function Appointments() {
             </button>
           )}
         </Card>
+      )}
+
+      {untracked.length > 0 && (
+        <div className="alert warn">
+          <strong>
+            {untracked.length === 1 ? 'One medicine has' : `${untracked.length} medicines have`}
+            {' '}no unit count.
+          </strong>{' '}
+          MedRemind cannot tell when {untracked.length === 1 ? 'it runs' : 'they run'} out, so it
+          will not warn you to see your doctor. Add the number on{' '}
+          {untracked.map((m, i) => (
+            <span key={m.medicineId}>
+              {i > 0 && ', '}
+              <Link to={`/medicines/${m.medicineId}`}>{m.medicineName}</Link>
+            </span>
+          ))}.
+        </div>
       )}
 
       {upcoming.length === 0 ? (

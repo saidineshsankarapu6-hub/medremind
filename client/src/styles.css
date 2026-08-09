@@ -936,3 +936,12 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
   background: var(--accent-wash-2); color: var(--accent-strong);
 }
 .next-appt strong { display: block; font-size: 0.9375rem; }
+
+/* The unit count on a scanned prescription — asked for every medicine, since
+   nothing can predict a run-out without it. */
+.units-given { display: block; margin-top: 12px; font-weight: 600; font-size: 0.875rem; }
+.units-given input { margin-top: 6px; max-width: 160px; }
+
+/* Where one label in a row wraps to two lines and its neighbour does not, the
+   inputs would otherwise sit at different heights. Align on the inputs. */
+.field-row.align-end { align-items: end; }
