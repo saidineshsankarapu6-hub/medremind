@@ -26,7 +26,13 @@ export class ApiError extends Error {
  * mean the user did anything wrong, so none of them should end up looking
  * like a failed login.
  */
-const RETRYABLE = new Set([0, 408, 429, 500, 502, 503, 504]);
+/*
+ * 409 is this app's "your profile is still being created" — sent when a
+ * request arrives during sign-up before /auth/me has finished setting the
+ * account up. Retrying is exactly right: the wait is a few hundred
+ * milliseconds and the request then succeeds.
+ */
+const RETRYABLE = new Set([0, 408, 409, 429, 500, 502, 503, 504]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function api(path, {

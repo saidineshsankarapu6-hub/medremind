@@ -182,6 +182,18 @@ plus the cases where one patient must *not* be able to reach another's records.
 It creates throwaway accounts and deletes them at the end. Run it before
 deploying.
 
+There is also a browser test that fills in the real registration forms:
+
+```
+npm run test:ui
+```
+
+It needs Chrome, and the built app served on port 4173. It exists because the
+API tests set the sign-up headers by hand — which proved the server handled
+them correctly, but never that the form actually sent them. A race between the
+two requests fired at sign-in meant that sometimes it did not, and only a test
+driving the real forms could see it.
+
 ---
 
 ## Optional: prescription scanning

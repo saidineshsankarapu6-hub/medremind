@@ -12,8 +12,13 @@ import {
  * never reach this server.
  */
 
-/** Verifies the bearer token and attaches req.user. */
-export async function requireAuth(req, res, next) {
+/**
+ * Verifies the bearer token and attaches req.user.
+ *
+ * `allowCreate` is reserved for /auth/me: see the comment at the creation
+ * site. Every other route requires the profile to exist already.
+ */
+export async function requireAuth(req, res, next, { allowCreate = false } = {}) {
   if (!firebaseEnabled) {
     return res.status(503).json({
       error: 'This server has no Firebase credentials. Set FIREBASE_SERVICE_ACCOUNT — see README.',
@@ -80,8 +85,30 @@ export async function requireAuth(req, res, next) {
   // Cached briefly; a change that must land immediately clears the entry.
   let user = getCachedProfile(decoded.uid) ?? await store.getUser(decoded.uid);
 
-  // First request after a brand-new Firebase sign-up: create the profile.
+  /*
+   * First request after a brand-new Firebase sign-up: create the profile.
+   *
+   * Only /auth/me may do this, because only /auth/me carries the answers from
+   * the registration form. The app fetches the profile and the day's doses at
+   * the same time on sign-in, and when this ran on any route the two raced:
+   * if /doses/today arrived first it created the profile from the token alone,
+   * so the chosen role was discarded — a caregiver silently became a patient —
+   * and the caregiver email named on the form was thrown away with it. It
+   * depended on which request won, so it failed intermittently and looked like
+   * the form had not been filled in.
+   *
+   * Anything else arriving first is told to wait rather than guessing. The
+   * client already treats that as non-fatal and re-fetches once /auth/me has
+   * been through.
+   */
   if (!user) {
+    if (!allowCreate) {
+      return res.status(409).json({
+        error: 'Your account is still being set up. Please try again in a moment.',
+        code: 'profile-pending',
+      });
+    }
+
     const email = decoded.email;
     if (!email) return res.status(400).json({ error: 'Your account has no email address.' });
     user = await store.createUser(decoded.uid, {
@@ -103,6 +130,16 @@ export async function requireAuth(req, res, next) {
   cacheProfile(user.id, user);
   req.user = user;
   next();
+}
+
+/**
+ * requireAuth for the one route that finishes signing someone up.
+ *
+ * Kept as a separate export rather than a flag on the router so it is obvious
+ * at every call site which requests can bring an account into existence.
+ */
+export function requireAuthOrCreate(req, res, next) {
+  return requireAuth(req, res, next, { allowCreate: true });
 }
 
 export function requireAdmin(req, res, next) {

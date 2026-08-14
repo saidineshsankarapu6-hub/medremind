@@ -43,6 +43,14 @@ const Icon = {
       <path d="M8 3v4M16 3v4M3 10h18M9.5 15.5l1.8 1.8 3.4-3.6" />
     </svg>
   ),
+  // Two people, one behind the other: the person you look after, and you.
+  care: () => (
+    <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
+      <circle cx="9" cy="8" r="3.4" />
+      <path d="M3 20c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2" />
+      <path d="M16 5.6a3.4 3.4 0 0 1 0 6.6M17.5 15.2c2 .7 3.5 2.4 3.5 4.8" />
+    </svg>
+  ),
   medicines: () => (
     <svg viewBox="0 0 24 24" width="21" height="21" {...stroke}>
       <rect x="2.5" y="8.5" width="19" height="10" rx="5" transform="rotate(-45 12 12)" />
@@ -85,6 +93,31 @@ const TABS = [
   { to: '/settings', label: 'Settings', Icon: Icon.settings },
 ];
 
+/**
+ * The tabs this person needs.
+ *
+ * Someone caring for another person gets a way to reach them. Without it a
+ * caregiver signed in to an app identical to a patient's, showing their own
+ * empty day, with the people they look after reachable only through a link
+ * buried in Settings — so the account looked broken rather than merely
+ * misarranged.
+ *
+ * Insights is dropped for them in exchange: at six tabs the bar is already
+ * full on a narrow phone, and a caregiver reaching for this app wants to know
+ * whether a dose was taken, not a thirty-day adherence chart. It stays one tap
+ * away on the patient's own screen.
+ */
+function tabsFor({ role, hasPatients }) {
+  if (!hasPatients && role !== 'caregiver' && role !== 'doctor') return TABS;
+
+  const patientsTab = { to: '/care', label: 'Patients', Icon: Icon.care };
+  return [
+    TABS[0],
+    patientsTab,
+    ...TABS.slice(1).filter((t) => t.to !== '/analytics'),
+  ];
+}
+
 export default function App() {
   /*
    * Start from the last known user rather than from nothing.
@@ -105,12 +138,46 @@ export default function App() {
   const [permissionsAsked, setPermissionsAsked] = useState(() => !needsPermissionSetup());
   // When a caregiver opens a patient, every screen reads that patient.
   const [viewing, setViewing] = useState(null);
+  // Patients this account looks after; drives the Patients tab and the default
+  // screen a caregiver lands on.
+  const [myPatients, setMyPatients] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
   // Name/role chosen on the sign-up form, needed for the first API call only.
   const signupHints = useRef(null);
   const navigate = useNavigate();
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  /*
+   * Who this account looks after.
+   *
+   * Fetched only for caregivers and doctors, so a patient signing in pays
+   * nothing for it. Someone with exactly one patient is taken straight to them
+   * rather than shown their own empty day: a caregiver registering because a
+   * relative named them has no medicines of their own to look at, and an app
+   * offering to add some is answering a question they did not ask. With
+   * several, the list is the sensible landing place and they pick.
+   */
+  const loadMyPatients = useCallback(async (account) => {
+    if (account.role !== 'caregiver' && account.role !== 'doctor') {
+      setMyPatients([]);
+      return;
+    }
+    try {
+      const { patients } = await api('/care/patients');
+      setMyPatients(patients);
+      if (patients.length === 1) {
+        const p = patients[0];
+        setViewing({ patientId: p.patientId, name: p.name, canEdit: p.canEdit });
+      } else if (patients.length > 1) {
+        navigate('/care');
+      }
+    } catch {
+      // Not fatal — the Patients tab simply will not appear until the next
+      // sign-in, and everything else on the account still works.
+      setMyPatients([]);
+    }
+  }, [navigate]);
 
   /* Firebase owns the session; this reacts to it. */
   useEffect(() => {
@@ -186,6 +253,7 @@ export default function App() {
         // Rebind this browser's push subscription to whoever just signed in,
         // so reminders work without the user ever visiting Settings.
         ensurePushRegistration();
+        loadMyPatients(user);
       } catch (err) {
         setConnecting(null);
         // A 401 here means Firebase itself rejected the session, and api()
@@ -389,7 +457,7 @@ export default function App() {
             <span className="nav-wordmark">MedRemind</span>
           </div>
 
-          {TABS.map((tab) => (
+          {tabsFor({ role: user.role, hasPatients: myPatients.length > 0 }).map((tab) => (
             <NavLink
               key={tab.to}
               to={tab.to}

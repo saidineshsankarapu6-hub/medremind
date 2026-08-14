@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, wrap } from '../lib/auth.js';
+import { requireAuth, requireAuthOrCreate, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { isValidTz } from '../lib/time.js';
 
@@ -19,7 +19,7 @@ const router = Router();
  * sign-in in particular can create a profile before the browser's timezone is
  * known, so we reconcile it on every load rather than only at sign-up.
  */
-router.get('/me', requireAuth, wrap(async (req, res) => {
+router.get('/me', requireAuthOrCreate, wrap(async (req, res) => {
   const deviceTz = req.headers['x-timezone'];
 
   if (deviceTz && isValidTz(deviceTz) && deviceTz !== req.user.timezone) {
