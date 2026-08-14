@@ -41,6 +41,34 @@ export default function Auth({ onSignedIn }) {
     });
   }
 
+  /**
+   * A patient must name someone who will be watching over them.
+   *
+   * Checked here rather than in the submit handler because Google sign-in does
+   * not go through the form at all — the browser's own `required` validation
+   * never runs, so a patient could register through that button with no
+   * caregiver and never be told. `ownEmail` is passed in because with Google
+   * the address is not known until the popup returns.
+   */
+  function checkCaregiver(ownEmail) {
+    if (!isRegister || form.role !== 'patient') return;
+
+    const carer = form.caregiverEmail.trim().toLowerCase();
+    if (!carer) {
+      throw new Error("Enter your caregiver's email so someone can keep an eye on your doses.");
+    }
+    /*
+     * The two addresses must differ. Naming yourself would satisfy the field
+     * while leaving nobody actually watching — the arrangement would look
+     * complete and do nothing.
+     */
+    if (ownEmail && carer === ownEmail.trim().toLowerCase()) {
+      throw new Error(
+        "Your caregiver's email must be different from your own — it needs to be someone who can check on you.",
+      );
+    }
+  }
+
   async function submit(e) {
     e.preventDefault();
     setError(null);
@@ -50,22 +78,7 @@ export default function Auth({ onSignedIn }) {
       if (isRegister) {
         if (!form.name.trim()) throw new Error('Please enter your name.');
 
-        if (form.role === 'patient') {
-          const carer = form.caregiverEmail.trim().toLowerCase();
-          if (!carer) {
-            throw new Error("Enter your caregiver's email so someone can keep an eye on your doses.");
-          }
-          /*
-           * The two addresses must differ. Naming yourself would satisfy the
-           * field while leaving nobody actually watching — the arrangement
-           * would look complete and do nothing.
-           */
-          if (carer === form.email.trim().toLowerCase()) {
-            throw new Error(
-              "Your caregiver's email must be different from your own — it needs to be someone who can check on you.",
-            );
-          }
-        }
+        checkCaregiver(form.email);
 
         stashHints(form.name);
         await signUpWithEmail(form);
@@ -83,9 +96,23 @@ export default function Auth({ onSignedIn }) {
   async function google() {
     setError(null);
     setNote(null);
+    try {
+      // Before the popup, so the objection arrives while the form is still on
+      // screen rather than after an account already exists.
+      checkCaregiver(null);
+    } catch (err) {
+      setError(err.message);
+      return;
+    }
     setBusy(true);
     try {
       stashHints();
+      /*
+       * Google reveals the address only after the popup, so a patient naming
+       * their own is caught on the server instead — createUser refuses an
+       * invitation to the account being created. They are then a patient with
+       * no caregiver, which the dashboard prompts them to fix.
+       */
       await signInWithGoogle();
     } catch (err) {
       setError(friendlyAuthError(err));

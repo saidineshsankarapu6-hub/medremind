@@ -22,13 +22,30 @@ const router = Router();
 router.get('/me', requireAuthOrCreate, wrap(async (req, res) => {
   const deviceTz = req.headers['x-timezone'];
 
+  /*
+   * Whether this patient has anybody looking out for them.
+   *
+   * Naming a caregiver is required on the registration form, but not every
+   * account arrives through it: Google sign-in skips the form, and accounts
+   * created before the field existed never answered. Those patients would go
+   * on believing someone was watching. Reported here, once per session, so the
+   * dashboard can ask — rather than on the dashboard's own request, which runs
+   * constantly and would pay for two queries every time.
+   */
+  const needsCaregiver = req.user.role === 'patient'
+    && (await store.listCaregiversOf(req.user.id)).length === 0
+    && (await store.listInvitesBy(req.user.id)).length === 0;
+
   if (deviceTz && isValidTz(deviceTz) && deviceTz !== req.user.timezone) {
     const updated = await store.updateUser(req.user.id, { timezone: deviceTz });
     console.log(`[auth] timezone for ${req.user.email}: ${req.user.timezone} -> ${deviceTz}`);
-    return res.json({ user: updated, timezoneUpdated: { from: req.user.timezone, to: deviceTz } });
+    return res.json({
+      user: updated, needsCaregiver,
+      timezoneUpdated: { from: req.user.timezone, to: deviceTz },
+    });
   }
 
-  res.json({ user: req.user });
+  res.json({ user: req.user, needsCaregiver });
 }));
 
 router.patch('/me', requireAuth, wrap(async (req, res) => {

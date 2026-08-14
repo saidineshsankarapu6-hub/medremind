@@ -7,7 +7,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "test": "node test/regression.mjs && node test/caregiver.mjs",
-    "test:ui": "node test/caregiver-ui.mjs && node test/caretaker.mjs",
+    "test:ui": "node test/caregiver-ui.mjs && node test/caretaker.mjs && node test/no-caregiver.mjs",
     "genvapid": "node src/lib/genvapid.js"
   },
   "dependencies": {

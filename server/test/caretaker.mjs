@@ -116,10 +116,18 @@ try {
   section('4. What the caregiver can see');
   await new Promise((r) => setTimeout(r, 2500));
 
-  const read = async (path, waitFor) => {
+  /*
+   * Waits for the screen to finish loading rather than guessing at a delay.
+   * A fixed pause read the spinner as the answer whenever the request was
+   * slower than usual, which made this fail at random.
+   */
+  const read = async (path) => {
     if (path) await car.goto(`${APP}${path}`, { waitUntil: 'networkidle2', timeout: 30000 });
-    if (waitFor) await car.waitForSelector(waitFor, { timeout: 15000 }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 1800));
+    await car.waitForFunction(
+      () => !/Loading|…$/.test(document.body.innerText.split(String.fromCharCode(10)).find((l) => /Loading/.test(l)) ?? ''),
+      { timeout: 20000 },
+    ).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1200));
     return car.evaluate(() => document.body.innerText);
   };
 

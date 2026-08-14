@@ -15,7 +15,9 @@ import { readCache, writeCache } from '../cache.js';
  * carries it without anyone having to read a word.
  */
 export default function Dashboard() {
-  const { user, patientId, canEdit, displayName, viewing, refreshKey, refresh } = usePatient();
+  const {
+    user, patientId, canEdit, displayName, viewing, refreshKey, refresh, needsCaregiver,
+  } = usePatient();
   const cacheOwner = patientId ?? user.id;
   /*
    * Render last time's doses immediately and correct them when the fresh copy
@@ -148,6 +150,21 @@ export default function Dashboard() {
             missed={summary.missed}
             tick={tick}
           />
+
+          {/*
+            * A patient nobody is watching. Naming a caregiver is required on
+            * the registration form, but Google sign-in skips the form and
+            * older accounts were never asked — and those people have no way of
+            * knowing the arrangement they assume exists does not.
+            */}
+          {needsCaregiver && !viewing && (
+            <div className="alert warn">
+              <strong>Nobody is keeping an eye on your medicines.</strong>{' '}
+              Add a family member and they will see whether you have taken your
+              doses — they do not need an account yet.{' '}
+              <Link to="/care">Add a caregiver</Link>
+            </div>
+          )}
 
           {nextAppointment && (
             <NextAppointment appointment={nextAppointment} today={data.date} />

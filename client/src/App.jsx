@@ -141,6 +141,8 @@ export default function App() {
   // Patients this account looks after; drives the Patients tab and the default
   // screen a caregiver lands on.
   const [myPatients, setMyPatients] = useState([]);
+  // A patient with nobody watching over them — see /auth/me.
+  const [needsCaregiver, setNeedsCaregiver] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   // Name/role chosen on the sign-up form, needed for the first API call only.
   const signupHints = useRef(null);
@@ -243,6 +245,7 @@ export default function App() {
         ]);
 
         const { user } = me;
+        setNeedsCaregiver(Boolean(me.needsCaregiver));
         signupHints.current = null;
         setConnecting(null);
         if (today) writeCache(user.id, 'today', today);
@@ -412,7 +415,9 @@ export default function App() {
   const isAdmin = user.role === 'admin';
 
   return (
-    <PatientContext.Provider value={{ user, viewing, setViewing, refreshKey, refresh }}>
+    <PatientContext.Provider
+      value={{ user, viewing, setViewing, refreshKey, refresh, needsCaregiver, setNeedsCaregiver }}
+    >
       <div className="app">
         {viewing && (
           <div className="viewing-banner">

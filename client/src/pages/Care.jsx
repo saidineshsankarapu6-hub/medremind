@@ -5,7 +5,7 @@ import { usePatient } from '../patient.js';
 import { Card, Empty, ErrorBox, Loading } from '../components/Ui.jsx';
 
 export default function Care() {
-  const { user, setViewing, refresh } = usePatient();
+  const { user, setViewing, refresh, setNeedsCaregiver } = usePatient();
   const navigate = useNavigate();
 
   const [patients, setPatients] = useState(null);
@@ -96,7 +96,7 @@ export default function Care() {
       )}
 
       <h2 className="section-title">Who can see my record</h2>
-      <GrantForm onDone={load} />
+      <GrantForm onDone={() => { setNeedsCaregiver(false); load(); }} />
 
       {/*
         * Invitations waiting on someone to register. Shown beside real access
@@ -181,7 +181,15 @@ function GrantForm({ onDone }) {
     setOk(null);
     try {
       const res = await api('/care/grant', { method: 'POST', body: form });
-      setOk(`${res.caregiver.name} can now see your record.`);
+      /*
+       * Two outcomes now: an account that already exists is linked at once, and
+       * one that does not is invited and linked when they register. Reading
+       * res.caregiver.name unconditionally threw on the second — the invitation
+       * had been saved, but the form reported a crash.
+       */
+      setOk(res.pending
+        ? `${res.caregiverEmail} will see your record as soon as they create an account.`
+        : `${res.caregiver.name} can now see your record.`);
       setForm((f) => ({ ...f, email: '' }));
       onDone();
     } catch (err) {
