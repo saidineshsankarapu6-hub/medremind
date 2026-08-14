@@ -945,3 +945,7 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 /* Where one label in a row wraps to two lines and its neighbour does not, the
    inputs would otherwise sit at different heights. Align on the inputs. */
 .field-row.align-end { align-items: end; }
+
+/* An invitation nobody has taken up yet — deliberately distinct from real
+   access, because the difference is whether anyone is actually watching. */
+.pending-invite { border-left: 4px solid var(--warn, #b45309); opacity: 0.92; }

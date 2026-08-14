@@ -11,19 +11,22 @@ export default function Care() {
   const [patients, setPatients] = useState(null);
   const [caregivers, setCaregivers] = useState(null);
   const [contacts, setContacts] = useState(null);
+  const [invites, setInvites] = useState([]);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [p, c, e] = await Promise.all([
+      const [p, c, e, i] = await Promise.all([
         api('/care/patients'),
         api('/care/caregivers'),
         api('/care/contacts'),
+        api('/care/invites'),
       ]);
       setPatients(p.patients);
       setCaregivers(c.caregivers);
       setContacts(e.contacts);
+      setInvites(i.invites);
     } catch (err) {
       setError(err);
     }
@@ -35,6 +38,16 @@ export default function Care() {
     setViewing({ patientId: p.patientId, name: p.name, canEdit: p.canEdit });
     refresh();
     navigate('/');
+  }
+
+  async function withdraw(invite) {
+    if (!confirm(`Withdraw the invitation to ${invite.caregiverEmail}?`)) return;
+    try {
+      await api(`/care/invites/${invite.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(err);
+    }
   }
 
   async function revoke(id, what) {
@@ -85,7 +98,30 @@ export default function Care() {
       <h2 className="section-title">Who can see my record</h2>
       <GrantForm onDone={load} />
 
-      {caregivers.length === 0 ? (
+      {/*
+        * Invitations waiting on someone to register. Shown beside real access
+        * so the difference is visible: an invited caregiver is not watching
+        * anything yet, and a patient who assumed otherwise would be relying on
+        * a person who cannot see them.
+        */}
+      {invites.map((i) => (
+        <Card key={i.id} className="patient-row pending-invite">
+          <div>
+            <h3>{i.caregiverEmail}</h3>
+            <p className="muted">
+              Invited as {i.relation} · waiting for them to create an account
+            </p>
+            <p className="hint">
+              They will see your record automatically once they register with this email.
+            </p>
+          </div>
+          <button type="button" className="ghost small danger" onClick={() => withdraw(i)}>
+            Withdraw
+          </button>
+        </Card>
+      ))}
+
+      {caregivers.length === 0 && invites.length === 0 ? (
         <Empty title="Nobody else has access" hint="Share your record with a family member, carer or doctor using the form above." />
       ) : (
         caregivers.map((c) => (

@@ -89,6 +89,10 @@ export async function requireAuth(req, res, next) {
       name: decoded.name || req.headers['x-signup-name'] || email.split('@')[0],
       role: req.headers['x-signup-role'] || 'patient',
       timezone: req.headers['x-timezone'] || 'UTC',
+      // Named by a patient at registration. Created with the profile rather
+      // than in a follow-up call, so a dropped connection cannot leave someone
+      // registered with nobody watching over them.
+      caregiverEmail: req.headers['x-signup-caregiver-email'] || null,
     });
   }
 

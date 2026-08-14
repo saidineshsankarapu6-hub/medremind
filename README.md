@@ -38,6 +38,11 @@ sends real notifications without needing the Play Store.
   run-out, and the patient would never know the warning was missing. Scanned
   prescriptions get the count derived from the stated course length, which you
   can correct.
+- **Caregiver mode** — a patient names a family member by email when they
+  register (it must not be their own address). That person does not need an
+  account yet: whenever they sign up, the patient's record is already waiting
+  for them, with no acceptance step for either side to forget. View-only by
+  default, so a caregiver can check on doses without altering them.
 - **Care circle** — share your record with family, a carer or a doctor
 - **Emergency contacts** — emailed if you miss several doses in a row
 - **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns
@@ -172,9 +177,10 @@ npm test
 
 This exercises every feature over HTTP with real sign-ins — medicines, doses,
 history, analytics, appointments, run-out prediction, repeat reminders, the
-care circle, push registration and the admin console — plus the cases where one
-patient must *not* be able to reach another's records. It creates two throwaway
-accounts and deletes them at the end. Run it before deploying.
+care circle, caregiver invitations, push registration and the admin console —
+plus the cases where one patient must *not* be able to reach another's records.
+It creates throwaway accounts and deletes them at the end. Run it before
+deploying.
 
 ---
 

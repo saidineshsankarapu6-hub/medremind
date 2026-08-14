@@ -14,7 +14,9 @@ const BROWSER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
  */
 export default function Auth({ onSignedIn }) {
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'patient' });
+  const [form, setForm] = useState({
+    name: '', email: '', password: '', role: 'patient', caregiverEmail: '',
+  });
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -28,7 +30,15 @@ export default function Auth({ onSignedIn }) {
 
   /** Signup details the API needs on the very first call after sign-in. */
   function stashHints(name) {
-    onSignedIn?.({ name: name || form.name, role: form.role, timezone: BROWSER_TZ });
+    onSignedIn?.({
+      name: name || form.name,
+      role: form.role,
+      timezone: BROWSER_TZ,
+      // Only patients name a caregiver; nobody else is being looked after.
+      caregiverEmail: isRegister && form.role === 'patient'
+        ? form.caregiverEmail.trim()
+        : '',
+    });
   }
 
   async function submit(e) {
@@ -39,6 +49,24 @@ export default function Auth({ onSignedIn }) {
     try {
       if (isRegister) {
         if (!form.name.trim()) throw new Error('Please enter your name.');
+
+        if (form.role === 'patient') {
+          const carer = form.caregiverEmail.trim().toLowerCase();
+          if (!carer) {
+            throw new Error("Enter your caregiver's email so someone can keep an eye on your doses.");
+          }
+          /*
+           * The two addresses must differ. Naming yourself would satisfy the
+           * field while leaving nobody actually watching — the arrangement
+           * would look complete and do nothing.
+           */
+          if (carer === form.email.trim().toLowerCase()) {
+            throw new Error(
+              "Your caregiver's email must be different from your own — it needs to be someone who can check on you.",
+            );
+          }
+        }
+
         stashHints(form.name);
         await signUpWithEmail(form);
       } else {
@@ -197,6 +225,33 @@ VITE_FIREBASE_APP_ID=...`}</pre>
                   <option value="doctor">Doctor — I review patients</option>
                 </select>
               </label>
+
+              {form.role === 'patient' && (
+                <>
+                  <label>
+                    Caregiver's email
+                    <input
+                      type="email" value={form.caregiverEmail} onChange={update('caregiverEmail')}
+                      required autoComplete="off" placeholder="family@example.com"
+                    />
+                  </label>
+                  {/* Outside the label: inside it, this inherits the label's
+                      weight and reads as a second heading rather than a note. */}
+                  <p className="hint">
+                    Someone in your family who should see whether you have taken your
+                    medicines. They do not need an account yet — they will pick up your
+                    record the moment they register as a caregiver.
+                  </p>
+                </>
+              )}
+
+              {form.role === 'caregiver' && (
+                <p className="hint">
+                  If someone has already named this email as their caregiver, their
+                  record will be waiting for you as soon as you finish registering.
+                </p>
+              )}
+
               <p className="hint">Reminders use your timezone: {BROWSER_TZ}</p>
             </>
           )}

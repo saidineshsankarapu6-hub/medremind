@@ -67,6 +67,15 @@ export const appointments = (uid) => userDoc(uid).collection('appointments');
 /** Care links are top-level so they can be queried from either side. */
 export const careLinks = () => db.collection('careLinks');
 
+/**
+ * Caregivers named by a patient who have not signed up yet.
+ *
+ * A link needs two accounts; an invitation needs only an email address. This
+ * is what lets a patient name their caregiver during registration, before that
+ * person has any account to link to. Claimed and deleted when they register.
+ */
+export const careInvites = () => db.collection('careInvites');
+
 /** Dedupe key for a reminder that has already been sent. */
 export const reminderSends = () => db.collection('reminderSends');
 

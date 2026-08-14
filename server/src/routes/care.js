@@ -61,16 +61,48 @@ router.post('/grant', wrap(async (req, res) => {
   if (!email?.trim()) return res.status(400).json({ error: 'Email is required' });
   if (!RELATIONS.includes(relation)) return res.status(400).json({ error: 'Unknown relation type' });
 
-  const target = await store.getUserByEmail(email);
-  if (!target) {
-    return res.status(404).json({ error: 'No MedRemind account uses that email. Ask them to sign up first.' });
-  }
-  if (target.id === req.user.id) {
+  if (email.trim().toLowerCase() === req.user.email.trim().toLowerCase()) {
     return res.status(400).json({ error: 'You already have access to your own record' });
   }
 
-  await store.grantAccess(req.user.id, target, { relation, canEdit, alertOnMiss });
-  res.status(201).json({ granted: true, caregiver: { id: target.id, name: target.name, email: target.email } });
+  /*
+   * No account for that address is not a failure any more. Being told to "ask
+   * them to sign up first" put the patient in charge of remembering to come
+   * back afterwards, and forgetting left a caregiver who believed they were
+   * watching someone. The intention is stored instead, and redeemed the moment
+   * they register.
+   */
+  const result = await store.inviteCaregiver(req.user.id, email, { relation, canEdit, alertOnMiss });
+
+  if (result.linked) {
+    const t = result.caregiver;
+    return res.status(201).json({
+      granted: true, pending: false,
+      caregiver: { id: t.id, name: t.name, email: t.email },
+    });
+  }
+
+  res.status(201).json({
+    granted: false, pending: true,
+    caregiverEmail: result.caregiverEmail,
+    message: `${result.caregiverEmail} will see your record as soon as they create an account.`,
+  });
+}));
+
+/** Invitations I have sent that nobody has signed up for yet. */
+router.get('/invites', wrap(async (req, res) => {
+  res.json({ invites: await store.listInvitesBy(req.user.id) });
+}));
+
+/** Withdraw an invitation before it is taken up. */
+router.delete('/invites/:id', wrap(async (req, res) => {
+  const invite = await store.getInviteById(req.params.id);
+  if (!invite) return res.status(404).json({ error: 'Invitation not found' });
+  if (invite.patientId !== req.user.id && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'That is not your invitation' });
+  }
+  await store.deleteInvite(req.params.id);
+  res.json({ withdrawn: true });
 }));
 
 /** Revoke access — either side of the link may cut it. */

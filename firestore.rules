@@ -40,6 +40,7 @@ rules_version = '2';
  *   users/{uid}/contacts/{id}       that user only
  *   users/{uid}/pushSubs/{id}       that user's devices only
  *   careLinks/{id}                  the patient and the caregiver named on it
+ *   careInvites/{id}                caregivers invited by email, not yet signed up
  *   reminderSends/{id}              server bookkeeping; no user access at all
  *
  * IF YOU EVER ADD DIRECT CLIENT ACCESS
@@ -74,6 +75,16 @@ service cloud.firestore {
     // Who may see whose record. Left to the API so a caregiver cannot grant
     // themselves access by writing a document directly.
     match /careLinks/{linkId} {
+      allow read, write: if false;
+    }
+
+    // ---- Caregiver invitations ------------------------------------------
+    // Caregivers named by email who have not signed up yet. Denied outright:
+    // these are redeemed into real access on registration, so a client able to
+    // write one could name itself the caregiver of any patient it liked, and a
+    // client able to read them could harvest the email addresses of families
+    // using the app.
+    match /careInvites/{inviteId} {
       allow read, write: if false;
     }
 

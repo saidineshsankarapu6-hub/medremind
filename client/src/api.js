@@ -86,6 +86,7 @@ export async function api(path, {
       if (signupHints.name) headers['x-signup-name'] = signupHints.name;
       if (signupHints.role) headers['x-signup-role'] = signupHints.role;
       if (signupHints.timezone) headers['x-timezone'] = signupHints.timezone;
+      if (signupHints.caregiverEmail) headers['x-signup-caregiver-email'] = signupHints.caregiverEmail;
     }
 
     let res = null;

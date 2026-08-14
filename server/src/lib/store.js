@@ -1,6 +1,6 @@
 import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
-  careLinks, reminderSends, appointments, doseLogId, FieldValue,
+  careLinks, careInvites, reminderSends, appointments, doseLogId, FieldValue,
 } from './firestore.js';
 import { invalidate as invalidateScheduleCache } from './schedulecache.js';
 import { cacheProfile, getCachedProfile, invalidateUser } from './authcache.js';
@@ -59,12 +59,15 @@ export async function getUserByEmail(email) {
  * The very first account to sign up becomes the admin — otherwise a new
  * deployment has no way to reach the admin screens.
  */
-export async function createUser(uid, { email, name, role = 'patient', timezone = 'UTC' }) {
+export async function createUser(uid, {
+  email, name, role = 'patient', timezone = 'UTC', caregiverEmail = null,
+}) {
   const isFirst = (await users().limit(1).get()).empty;
   const resolved = isFirst ? 'admin' : ROLES.includes(role) ? role : 'patient';
+  const ownEmail = normaliseEmail(email);
 
   await userDoc(uid).set({
-    email: email.trim().toLowerCase(),
+    email: ownEmail,
     name: name.trim(),
     role: resolved,
     timezone,
@@ -76,6 +79,18 @@ export async function createUser(uid, { email, name, role = 'patient', timezone 
   // Mirror the role into a custom claim so it rides along in the ID token.
   await auth.setCustomUserClaims(uid, { role: resolved }).catch(() => {});
   invalidateUser(uid);
+
+  /*
+   * The two halves of the caregiver arrangement, whichever order they happen
+   * in. A patient names their caregiver here; a caregiver signing up collects
+   * whatever was named for them earlier. Neither side has to know which of
+   * them arrived first.
+   */
+  if (caregiverEmail && normaliseEmail(caregiverEmail) !== ownEmail) {
+    await inviteCaregiver(uid, caregiverEmail).catch(() => {});
+  }
+  await claimInvites(uid, ownEmail).catch(() => {});
+
   return getUser(uid);
 }
 
@@ -397,6 +412,114 @@ export async function revokeLink(linkId) {
 export async function getLinkById(linkId) {
   const snap = await careLinks().doc(linkId).get();
   return snap.exists ? toLink(snap) : null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Caregiver invitations
+ *
+ * A patient names their caregiver by email when they register, which is
+ * usually before that person has an account. There is nothing to link to yet,
+ * so the intention is recorded against the email address and redeemed the
+ * moment they sign up. Without this the patient would have to remember to come
+ * back and grant access later — and the caregiver would be watching nothing in
+ * the meantime, with no sign that anything was wrong.
+ * ------------------------------------------------------------------ */
+
+function toInvite(snap) {
+  const d = snap.data();
+  return {
+    id: snap.id,
+    patientId: d.patientId,
+    caregiverEmail: d.caregiverEmail,
+    relation: d.relation ?? 'family',
+    canEdit: d.canEdit === true,
+    alertOnMiss: d.alertOnMiss !== false,
+    createdAt: d.createdAt?.toDate?.()?.toISOString() ?? null,
+  };
+}
+
+const normaliseEmail = (email) => String(email ?? '').trim().toLowerCase();
+
+/**
+ * Record that a patient wants this email address to care for them.
+ *
+ * If the caregiver already has an account the link is made immediately and no
+ * invitation is stored — an invitation that could be redeemed now is just a
+ * link waiting to be forgotten.
+ *
+ * Returns { linked: true } or { invited: true }.
+ */
+export async function inviteCaregiver(patientId, email, { relation = 'family', canEdit = false, alertOnMiss = true } = {}) {
+  const caregiverEmail = normaliseEmail(email);
+
+  const existingUser = await getUserByEmail(caregiverEmail);
+  if (existingUser) {
+    if (existingUser.id === patientId) throw new Error('That is your own account');
+    await grantAccess(patientId, existingUser, { relation, canEdit, alertOnMiss });
+    return { linked: true, caregiver: existingUser };
+  }
+
+  // One standing invitation per patient/email, so re-inviting updates rather
+  // than piling up duplicates that would each grant access on signup.
+  const dupes = await careInvites()
+    .where('patientId', '==', patientId).where('caregiverEmail', '==', caregiverEmail).get();
+
+  const payload = {
+    patientId, caregiverEmail, relation,
+    canEdit: Boolean(canEdit), alertOnMiss: alertOnMiss !== false,
+    createdAt: FieldValue.serverTimestamp(),
+  };
+  if (dupes.empty) await careInvites().add(payload);
+  else await careInvites().doc(dupes.docs[0].id).set(payload, { merge: true });
+
+  return { invited: true, caregiverEmail };
+}
+
+/** Invitations a patient has sent that nobody has taken up yet. */
+export async function listInvitesBy(patientId) {
+  const snap = await careInvites().where('patientId', '==', patientId).get();
+  return snap.docs.map(toInvite);
+}
+
+export async function deleteInvite(id) {
+  await careInvites().doc(id).delete();
+}
+
+export async function getInviteById(id) {
+  const snap = await careInvites().doc(id).get();
+  return snap.exists ? toInvite(snap) : null;
+}
+
+/**
+ * Turn every invitation addressed to this person into a real link.
+ *
+ * Called when an account is created, so a caregiver who registers after being
+ * named is watching their patient from their very first screen — which is the
+ * whole point: nobody has to be told to go and accept anything.
+ *
+ * Returns how many patients they picked up.
+ */
+export async function claimInvites(uid, email) {
+  const caregiverEmail = normaliseEmail(email);
+  const snap = await careInvites().where('caregiverEmail', '==', caregiverEmail).get();
+  if (snap.empty) return 0;
+
+  const invites = snap.docs.map(toInvite);
+  const caregiver = { id: uid, email: caregiverEmail };
+
+  let claimed = 0;
+  for (const invite of invites) {
+    // A patient who deleted their account should not resurrect as a link.
+    if (invite.patientId === uid) { await deleteInvite(invite.id); continue; }
+    if (!(await getUser(invite.patientId))) { await deleteInvite(invite.id); continue; }
+
+    await grantAccess(invite.patientId, caregiver, {
+      relation: invite.relation, canEdit: invite.canEdit, alertOnMiss: invite.alertOnMiss,
+    });
+    await deleteInvite(invite.id);
+    claimed += 1;
+  }
+  return claimed;
 }
 
 /* ------------------------------------------------------------------ *
