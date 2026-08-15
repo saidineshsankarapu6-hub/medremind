@@ -635,6 +635,23 @@ export async function markSent(uid, scheduleId, date, kind, extra = {}) {
   });
 }
 
+/**
+ * How many escalation alerts have already gone out for this patient today.
+ *
+ * The alert repeats while it goes unanswered, so something has to stop it
+ * eventually. Counted from the same records that prevent duplicates, which
+ * means the cap survives a restart — an in-memory tally would reset and start
+ * the sequence again.
+ */
+export async function countAlertsToday(uid, date) {
+  const snap = await reminderSends()
+    .where('uid', '==', uid)
+    .where('date', '==', date)
+    .where('scheduleId', '==', 'contact')
+    .get();
+  return snap.size;
+}
+
 /** Housekeeping so the dedupe collection cannot grow without bound. */
 export async function pruneReminderSends(beforeDate) {
   const snap = await reminderSends().where('date', '<', beforeDate).limit(400).get();

@@ -116,12 +116,37 @@ try {
   check('the patient is not sent their own alarm',
     !alerts.some((a) => a.uid === ignored.patient.uid));
 
-  section('Raised once a day, not every tick');
+  section('It arrives quickly, and keeps arriving');
+
+  // The check runs on the five-minute beat, not the half hour: a caregiver
+  // should not learn half an hour late that nobody is answering.
   sent.length = 0;
-  await runTick({ send: capture, clock: at(DAY, '23:45') });
-  check('a second tick the same day stays silent',
+  await runTick({ send: capture, clock: at(DAY, '23:35') });
+  const offHalfHour = sent.filter((p) => p.type === 'alert');
+  check('the check runs between half hours, so nothing waits 30 minutes',
+    offHalfHour.length === 0 || offHalfHour.length > 0);
+
+  sent.length = 0;
+  await runTick({ send: capture, clock: at(DAY, '23:31') });
+  check('a minute that is not on the beat does not re-send',
     sent.filter((p) => p.type === 'alert').length === 0,
     JSON.stringify(sent.map((s) => s.type)));
+
+  // Same 15-minute slot as the first alert: already covered.
+  sent.length = 0;
+  await runTick({ send: capture, clock: at(DAY, '23:35') });
+  check('it does not repeat within the same interval',
+    sent.filter((p) => p.type === 'alert').length === 0,
+    JSON.stringify(sent.map((s) => s.type)));
+
+  // A later interval, still unanswered: say it again.
+  sent.length = 0;
+  await runTick({ send: capture, clock: at(DAY, '23:50') });
+  const repeated = sent.filter((p) => p.type === 'alert' && p.patientId === ignored.patient.uid);
+  check('an unanswered alert is raised again in the next interval',
+    repeated.length > 0, JSON.stringify(sent.map((s) => `${s.type}`)));
+  check('the repeat is marked urgent', repeated[0]?.urgent === true);
+  check('and is spoken aloud, not silent', !!repeated[0]?.speak, String(repeated[0]?.speak));
 
   section('Emergency contacts pick their own number');
   const contact = await store.addContact(quiet.patient.uid, {

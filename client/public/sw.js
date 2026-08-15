@@ -90,16 +90,29 @@ self.addEventListener('push', (event) => {
   }
 
   const isDose = payload.type === 'dose';
+  const isAlert = payload.kind === 'escalation';
+
+  /*
+   * The tag decides what replaces what. Alerts are keyed by patient so a
+   * caregiver looking after two people sees both — sharing one tag meant the
+   * second silently replaced the first, and one of them stopped existing.
+   */
+  const tag = isDose ? `dose-${payload.scheduleId}-${payload.date}`
+    : isAlert ? `alert-${payload.patientId ?? 'unknown'}`
+      : payload.type || 'medremind';
 
   const options = {
     body: payload.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: isDose ? `dose-${payload.scheduleId}-${payload.date}` : payload.type || 'medremind',
+    tag,
     renotify: true,
     // Escalations and refills stay on screen until acknowledged.
-    requireInteraction: payload.kind === 'escalation' || payload.type === 'refill',
-    vibrate: [200, 100, 200],
+    requireInteraction: isAlert || payload.type === 'refill',
+    // Longer and more insistent for an alert: it should not read like a
+    // routine reminder, because it is not one.
+    vibrate: isAlert ? [300, 120, 300, 120, 300, 120, 500] : [200, 100, 200],
+    silent: false,
     data: payload,
     // "Not now" rather than "Skip": the reminder keeps repeating until the
     // dose is actually taken, so the button postpones rather than dismisses.
@@ -127,9 +140,12 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // Plain tap: focus the app on the screen the notification is about.
-  const path = payload.type === 'appointment' ? '/appointments'
-    : payload.type === 'refill' ? '/medicines'
-    : '/';
+  // An alert is about somebody else, so it opens the list of people this
+  // account looks after rather than the caregiver's own day.
+  const path = payload.kind === 'escalation' ? '/care'
+    : payload.type === 'appointment' ? '/appointments'
+      : payload.type === 'refill' ? '/medicines'
+        : '/';
 
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

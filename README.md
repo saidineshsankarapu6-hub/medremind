@@ -47,7 +47,13 @@ sends real notifications without needing the Play Store.
   a relative looking after someone who finds the app hard to use. Anyone added
   later through the care screen is view-only unless the patient says otherwise.
 - **Care circle** — share your record with family, a carer or a doctor
-- **Emergency contacts** — emailed if you miss several doses in a row
+- **Missed-dose alerts** — when several reminders in a row go unanswered, the
+  caregiver gets a notification in their own account. It is checked every five
+  minutes, repeats every fifteen while it stays unanswered, and stays on screen
+  until acknowledged — a single notification is too easy to lose for the one
+  message this app sends because something may be wrong. Needs nothing
+  configured. Five missed doses by default; emergency contacts choose their own
+  number and are emailed instead, which requires SMTP (see below)
 - **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns
 - **Admin console** — manage accounts and roles, adherence across all patients
 

@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { sendToUser, pushEnabled } from './push.js';
-import { alertContacts, MISSED_ALERT_THRESHOLD } from './notify.js';
+import { alertContacts, emailEnabled, MISSED_ALERT_THRESHOLD } from './notify.js';
 import { nowInTz, toMinutes, weekdayOf, addDays } from './time.js';
 import { dosesForDate, consecutiveMissed } from './doses.js';
 import { getSchedules, cacheStatus } from './schedulecache.js';
@@ -46,6 +46,23 @@ const CONSULT_LEAD_DAYS = Number(process.env.CONSULT_LEAD_DAYS || 7);
 // Appointment reminders arrive at a civil hour rather than whenever the tick
 // happens to run.
 const APPOINTMENT_HOUR = Number(process.env.APPOINTMENT_REMINDER_HOUR || 9);
+
+/*
+ * Telling somebody else that a patient has stopped responding.
+ *
+ * Checked on the same beat as the reminders. It costs a read, which is why it
+ * once ran only on the half hour — but the saving bought a delay of up to
+ * thirty minutes on the one message in this app that is sent because something
+ * may be wrong.
+ *
+ * Repeated, for the same reason the dose reminders are: one notification is
+ * easy to lose. Capped, for the same reason too — past a point a repeating
+ * alarm is background noise, and the caregiver has either seen it or is not
+ * near their phone.
+ */
+const ESCALATION_CHECK_MINUTES = Number(process.env.ESCALATION_CHECK_MINUTES || 5);
+const ESCALATION_REPEAT_MINUTES = Number(process.env.ESCALATION_REPEAT_MINUTES || 15);
+const ESCALATION_MAX_REPEATS = Number(process.env.ESCALATION_MAX_REPEATS || 6);
 
 /**
  * One reminder pass.
@@ -116,7 +133,15 @@ async function tickUser(user, result, clock = nowInTz, send = sendToUser) {
   }
 
   const runningOut = needingConsultation(medicines, now.date, CONSULT_LEAD_DAYS);
-  const needsEscalationCheck = now.minutes % 30 === 0; // costly; hourly-ish is enough
+  /*
+   * Checked on the same five-minute beat as the reminders themselves.
+   *
+   * It used to run on the half hour, which meant a caregiver could be told
+   * half an hour after the app already knew nobody was answering. For the one
+   * message in this app that exists because something may be wrong, that delay
+   * is the whole difference between a warning and a report.
+   */
+  const needsEscalationCheck = now.minutes % ESCALATION_CHECK_MINUTES === 0;
   const isAppointmentHour = Math.floor(now.minutes / 60) === APPOINTMENT_HOUR
     && now.minutes % 60 < REPEAT_EVERY_MINUTES;
   const hasAppointmentWork = isAppointmentHour && appointments.length > 0;
@@ -279,8 +304,26 @@ async function checkEscalation(user, now, send = sendToUser) {
   const missed = await consecutiveMissed(user.id, user.timezone, { asOf: now.date });
   if (missed < threshold) return false;
 
-  // One alert per patient per day — nobody should be told every minute.
-  if (await store.alreadySent(user.id, 'contact', now.date, 'alert')) return false;
+  /*
+   * Sent again while it goes unanswered, rather than once and hoped for.
+   *
+   * A single notification is easy to lose — phone face-down, screen glanced at
+   * and cleared, arriving mid-conversation. The dose reminders already repeat
+   * for exactly that reason, and this is the more serious message of the two.
+   * The count of missed doses is part of the dedupe key, so each further missed
+   * dose raises it again with a higher number; between those it repeats on its
+   * own interval up to ESCALATION_MAX_REPEATS, which is where repeating stops
+   * being insistent and starts being noise nobody reads.
+   */
+  const step = Math.floor(now.minutes / ESCALATION_REPEAT_MINUTES);
+  const kind = `alert-${missed}-${step}`;
+  if (await store.alreadySent(user.id, 'contact', now.date, kind)) return false;
+
+  // The cap is a count of what has actually been sent, not part of the key —
+  // folding it into the key collapsed every later interval onto the same one,
+  // so the alert was raised once and then never again.
+  const previous = await store.countAlertsToday(user.id, now.date);
+  if (previous >= ESCALATION_MAX_REPEATS) return false;
 
   const recent = (await dosesForDate(user.id, now.date, user.timezone))
     .filter((d) => d.status === 'missed')
@@ -288,7 +331,8 @@ async function checkEscalation(user, now, send = sendToUser) {
     .join('\n');
   const details = recent || 'See the MedRemind history for details.';
 
-  // Straight to the caregiver's own device.
+  // Straight to the caregiver's own device. This is the channel that matters:
+  // it needs nothing configured and arrives in seconds.
   for (const w of watchers) {
     if (!w.user) continue;
     await send(w.caregiverId, {
@@ -299,12 +343,17 @@ async function checkEscalation(user, now, send = sendToUser) {
       patientId: user.id,
       patientName: user.name,
       missed,
-      speak: null,
+      urgent: true,
+      speak: `${user.name} has missed ${missed} doses and is not responding to reminders.`,
     });
   }
 
-  await alertContacts(user, missed, details, contacts, watchers.map((w) => w.user).filter(Boolean));
-  await store.markSent(user.id, 'contact', now.date, 'alert');
+  // Only worth the attempt if SMTP is actually configured; otherwise this is a
+  // log line pretending to be a message.
+  if (emailEnabled) {
+    await alertContacts(user, missed, details, contacts, watchers.map((w) => w.user).filter(Boolean));
+  }
+  await store.markSent(user.id, 'contact', now.date, kind);
   console.log(
     `[scheduler] escalation for ${user.email}: ${missed} missed, `
     + `${watchers.length} caregiver(s) notified, ${contacts.length} contact(s) emailed`,
