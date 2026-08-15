@@ -165,6 +165,40 @@ try {
     JSON.stringify(sent.map((s) => `${s.type}:${s.patientId ?? ''}`)));
   console.log(`        raised at ${nowAlerted[0]?.missed} missed`);
 
+  /*
+   * The rule is not "this account works". Every patient who names a caregiver
+   * gets one watching them, and each caregiver hears about their own patient
+   * and nobody else's — a family being told about a stranger's medication
+   * would be both useless and a privacy breach.
+   */
+  section('Every patient, and only their own caregiver');
+
+  const families = [];
+  for (const name of ['alfa', 'bravo', 'charlie']) {
+    families.push(await makePatient(name, MISSED_ALERT_THRESHOLD + 1, DAY));
+  }
+
+  sent.length = 0;
+  await runTick({ send: capture, clock: at(DAY, '22:00') });
+
+  for (const f of families) {
+    const forThisPatient = sent.filter((p) => p.type === 'alert' && p.patientId === f.patient.uid);
+    check(`${f.patient.email.split('@')[0]}: their caregiver is alerted`,
+      forThisPatient.some((a) => a.uid === f.carer.uid),
+      JSON.stringify(forThisPatient.map((a) => a.uid)));
+  }
+
+  const crossed = families.flatMap((f) => sent
+    .filter((p) => p.type === 'alert' && p.uid === f.carer.uid && p.patientId !== f.patient.uid)
+    .map((p) => `${f.carer.uid} told about ${p.patientId}`));
+  check('no caregiver hears about a patient who is not theirs', crossed.length === 0,
+    JSON.stringify(crossed));
+
+  const alertedCarers = new Set(sent.filter((p) => p.type === 'alert').map((p) => p.uid));
+  check('all three families are covered in the same tick',
+    families.every((f) => alertedCarers.has(f.carer.uid)),
+    `${alertedCarers.size} caregivers alerted`);
+
   section('Taking the doses stops it');
   const CLEAR = addDays(nowInTz(TZ).date, -2);
   const taken = await makePatient('taken', MISSED_ALERT_THRESHOLD + 1, CLEAR);
