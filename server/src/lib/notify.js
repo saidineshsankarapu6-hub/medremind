@@ -1,7 +1,6 @@
-import nodemailer from 'nodemailer';
+﻿import nodemailer from 'nodemailer';
 
 // Email works with any SMTP account (a Gmail app password is enough).
-// SMS is left as an adapter: wire Twilio credentials in and sendSms starts working.
 const SMTP_HOST = process.env.SMTP_HOST;
 const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
@@ -32,53 +31,52 @@ export async function sendEmail({ to, subject, text, html }) {
 }
 
 /**
- * SMS adapter. Drop in TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM and
- * this starts delivering; until then it logs so the escalation flow stays testable.
+ * Alert a patient's caregivers and emergency contacts that doses are being
+ * missed.
+ *
+ * Email only. Text messages needed a paid Twilio account, which put the one
+ * feature meant to raise the alarm behind a credit card — and a family member
+ * who has the app already gets a push notification, which arrives faster and
+ * costs nothing.
  */
-export const smsEnabled = Boolean(
-  process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM,
-);
-
-export async function sendSms({ to, body }) {
-  if (!smsEnabled) {
-    console.log(`[sms:disabled] would text ${to}: ${body}`);
-    return { sent: false, reason: 'Twilio not configured' };
-  }
-  const sid = process.env.TWILIO_ACCOUNT_SID;
-  const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
-  try {
-    const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: 'POST',
-      headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: to, From: process.env.TWILIO_FROM, Body: body }),
-    });
-    if (!resp.ok) throw new Error(`Twilio responded ${resp.status}`);
-    return { sent: true };
-  } catch (err) {
-    console.error('[sms] send failed:', err.message);
-    return { sent: false, reason: err.message };
-  }
-}
-
-/** Alert a patient's emergency contacts and caregivers that doses are being missed. */
 export async function alertContacts(patient, missedCount, details, contacts = [], caregivers = []) {
   const subject = `Medication alert: ${patient.name} has missed ${missedCount} doses`;
   const text = [
-    `${patient.name} has missed ${missedCount} consecutive scheduled doses.`,
+    `${patient.name} has missed ${missedCount} scheduled doses in a row and has`,
+    'not responded to the reminders.',
     '',
     details,
+    '',
+    'Please check on them.',
     '',
     'Sent automatically by MedRemind.',
   ].join('\n');
 
+  const html = `
+    <p><strong>${patient.name}</strong> has missed <strong>${missedCount}</strong> scheduled
+    doses in a row and has not responded to the reminders.</p>
+    <pre style="font:14px/1.5 monospace;background:#f4f7f5;padding:12px;border-radius:8px">${details}</pre>
+    <p>Please check on them.</p>
+    <p style="color:#667;font-size:12px">Sent automatically by MedRemind.</p>
+  `;
+
   const results = [];
   for (const c of contacts) {
-    if ((Number(c.notifyAfterMissed) || 2) > missedCount) continue;
-    if (c.email) results.push(await sendEmail({ to: c.email, subject, text }));
-    if (c.phone) results.push(await sendSms({ to: c.phone, body: `${subject}. ${details}` }));
+    if ((Number(c.notifyAfterMissed) || MISSED_ALERT_THRESHOLD) > missedCount) continue;
+    if (c.email) results.push(await sendEmail({ to: c.email, subject, text, html }));
   }
   for (const cg of caregivers) {
-    if (cg.email) results.push(await sendEmail({ to: cg.email, subject, text }));
+    if (cg.email) results.push(await sendEmail({ to: cg.email, subject, text, html }));
   }
   return results;
 }
+
+/**
+ * Missed doses in a row before anyone else is told.
+ *
+ * Five, so a single forgotten tablet does not pull a relative out of a meeting.
+ * At five the pattern is no longer an oversight — the reminders have been
+ * arriving and going unanswered, which is exactly the situation somebody else
+ * needs to know about.
+ */
+export const MISSED_ALERT_THRESHOLD = 5;

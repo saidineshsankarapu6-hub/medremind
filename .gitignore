@@ -7,3 +7,6 @@ dist/
 .env.local
 _*.mjs
 .firebase/
+
+startup.log
+startup.err

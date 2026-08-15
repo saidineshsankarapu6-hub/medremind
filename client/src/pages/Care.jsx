@@ -149,7 +149,7 @@ export default function Care() {
           <div>
             <h3>{c.name}</h3>
             <p className="muted">
-              {[c.email, c.phone].filter(Boolean).join(' · ')} · after {c.notifyAfterMissed} missed
+              {c.email} · emailed after {c.notifyAfterMissed} missed dose{c.notifyAfterMissed > 1 ? 's' : ''}
             </p>
           </div>
           <button
@@ -236,8 +236,13 @@ function GrantForm({ onDone }) {
   );
 }
 
+const blankContact = { name: '', email: '', notifyAfterMissed: '' };
+
 function ContactForm({ onDone }) {
-  const [form, setForm] = useState({ name: '', email: '', phone: '', notifyAfterMissed: 2 });
+  // Nothing pre-chosen: how many missed doses justify telling someone else is
+  // the patient's call, and a number sitting in the box already reads as
+  // settled rather than asked.
+  const [form, setForm] = useState(blankContact);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -248,9 +253,13 @@ function ContactForm({ onDone }) {
     try {
       await api('/care/contacts', {
         method: 'POST',
-        body: { ...form, email: form.email || null, phone: form.phone || null, notifyAfterMissed: Number(form.notifyAfterMissed) },
+        body: {
+          name: form.name,
+          email: form.email,
+          notifyAfterMissed: Number(form.notifyAfterMissed),
+        },
       });
-      setForm({ name: '', email: '', phone: '', notifyAfterMissed: 2 });
+      setForm(blankContact);
       onDone();
     } catch (err) {
       setError(err);
@@ -270,21 +279,26 @@ function ContactForm({ onDone }) {
           </label>
           <label>
             Alert after
-            <select value={form.notifyAfterMissed} onChange={(e) => setForm((f) => ({ ...f, notifyAfterMissed: e.target.value }))}>
-              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} missed dose{n > 1 ? 's' : ''}</option>)}
+            <select
+              required value={form.notifyAfterMissed}
+              onChange={(e) => setForm((f) => ({ ...f, notifyAfterMissed: e.target.value }))}
+            >
+              <option value="" disabled>Choose…</option>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                <option key={n} value={n}>{n} missed dose{n > 1 ? 's' : ''}</option>
+              ))}
             </select>
           </label>
         </div>
-        <div className="field-row">
-          <label>
-            Email
-            <input type="email" value={form.email} placeholder="ravi@example.com" onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
-          </label>
-          <label>
-            Phone <span className="muted">(SMS)</span>
-            <input type="tel" value={form.phone} placeholder="+91…" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
-          </label>
-        </div>
+        {/* Email only. Text messages needed a paid account, which is the wrong
+            place to put the one feature meant to raise the alarm. */}
+        <label>
+          Email
+          <input
+            type="email" required value={form.email} placeholder="ravi@example.com"
+            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+          />
+        </label>
         <button type="submit" className="primary" disabled={busy}>{busy ? 'Adding…' : 'Add contact'}</button>
       </form>
     </Card>

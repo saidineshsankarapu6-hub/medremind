@@ -127,9 +127,15 @@ export function adherenceByMedicine(days) {
     .sort((a, b) => (a.adherenceRate ?? 100) - (b.adherenceRate ?? 100));
 }
 
-/** Consecutive missed doses ending at the most recent settled slot. */
-export async function consecutiveMissed(uid, tz, lookbackDays = 7) {
-  const today = nowInTz(tz).date;
+/**
+ * Consecutive missed doses ending at the most recent settled slot.
+ *
+ * `asOf` defaults to today but is passed in by the scheduler, which may be
+ * running against an injected clock. Reading the real date here regardless
+ * meant a tick could decide "no doses missed" for a day it was not looking at.
+ */
+export async function consecutiveMissed(uid, tz, { lookbackDays = 7, asOf = null } = {}) {
+  const today = asOf ?? nowInTz(tz).date;
   const days = await dosesForRange(uid, addDays(today, -lookbackDays), today, tz);
 
   const settled = days.flatMap((d) => d.doses)

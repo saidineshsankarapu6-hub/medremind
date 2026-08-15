@@ -557,10 +557,24 @@ try {
   {
     const contact = await call(aliceToken, '/care/contacts', {
       method: 'POST',
-      body: { name: 'Sister', phone: '+910000000000', notifyAfterMissed: 2 },
+      body: { name: 'Sister', email: `sister${stamp}@medremind.test`, notifyAfterMissed: 2 },
     });
     check('an emergency contact can be added', contact.status < 300,
       JSON.stringify(contact.body).slice(0, 120));
+
+    // Email only — text messages needed a paid account.
+    const noEmail = await call(aliceToken, '/care/contacts', {
+      method: 'POST', body: { name: 'No address', notifyAfterMissed: 2 },
+    });
+    check('a contact without an email is refused', noEmail.status === 400,
+      `got ${noEmail.status}`);
+
+    // The threshold is the patient's judgement, so it must be chosen.
+    const noThreshold = await call(aliceToken, '/care/contacts', {
+      method: 'POST', body: { name: 'Unset', email: `unset${stamp}@medremind.test` },
+    });
+    check('a contact without a chosen alert threshold is refused',
+      noThreshold.status === 400, `got ${noThreshold.status}`);
 
     const contacts = await call(aliceToken, '/care/contacts');
     check('contacts are listed back', (contacts.body.contacts ?? []).length >= 1);

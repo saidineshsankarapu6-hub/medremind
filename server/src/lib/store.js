@@ -1,9 +1,10 @@
-import {
+﻿import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
   careLinks, careInvites, reminderSends, appointments, doseLogId, FieldValue,
 } from './firestore.js';
 import { invalidate as invalidateScheduleCache } from './schedulecache.js';
 import { cacheProfile, getCachedProfile, invalidateUser } from './authcache.js';
+import { MISSED_ALERT_THRESHOLD } from './notify.js';
 
 /*
  * Every read and write goes through here. Routes never touch Firestore
@@ -544,10 +545,12 @@ export async function listContacts(uid) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function addContact(uid, { name, email, phone, notifyAfterMissed }) {
+export async function addContact(uid, { name, email, notifyAfterMissed }) {
   const ref = await contacts(uid).add({
-    name: name.trim(), email: email ?? null, phone: phone ?? null,
-    notifyAfterMissed: Number(notifyAfterMissed) || 2,
+    name: name.trim(),
+    email: String(email).trim().toLowerCase(),
+    // Exactly what was chosen. The route has already refused anything below 1.
+    notifyAfterMissed: Number(notifyAfterMissed),
   });
   const snap = await ref.get();
   return { id: ref.id, ...snap.data() };

@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "medremind-server",
   "version": "1.0.0",
   "private": true,
@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "node test/regression.mjs && node test/caregiver.mjs",
+    "test": "node test/regression.mjs && node test/caregiver.mjs && node test/escalation.mjs",
     "test:ui": "node test/caregiver-ui.mjs && node test/caretaker.mjs && node test/no-caregiver.mjs",
     "genvapid": "node src/lib/genvapid.js"
   },

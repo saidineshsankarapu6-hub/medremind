@@ -1,6 +1,7 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import { requireAuth, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
+import { MISSED_ALERT_THRESHOLD } from '../lib/notify.js';
 import { nowInTz, addDays } from '../lib/time.js';
 import { dosesForDate, adherenceSummary } from '../lib/doses.js';
 
@@ -154,12 +155,18 @@ router.get('/contacts', wrap(async (req, res) => {
 }));
 
 router.post('/contacts', wrap(async (req, res) => {
-  const { name, email = null, phone = null, notifyAfterMissed = 2 } = req.body ?? {};
+  const { name, email = null, notifyAfterMissed } = req.body ?? {};
   if (!name?.trim()) return res.status(400).json({ error: 'Contact name is required' });
-  if (!email && !phone) return res.status(400).json({ error: 'Add an email address or a phone number' });
-  if (!(Number(notifyAfterMissed) >= 1)) return res.status(400).json({ error: 'Alert threshold must be at least 1' });
+  // Email only. Text messages needed a paid account, which is the wrong place
+  // to put the one feature meant to raise the alarm.
+  if (!email?.trim()) return res.status(400).json({ error: 'An email address is required' });
+  // Chosen on the form, not assumed here — how many missed doses justify
+  // telling someone else is the patient's judgement, not the app's.
+  if (!(Number(notifyAfterMissed) >= 1)) {
+    return res.status(400).json({ error: 'Choose how many missed doses should trigger the alert' });
+  }
 
-  res.status(201).json({ contact: await store.addContact(req.user.id, { name, email, phone, notifyAfterMissed }) });
+  res.status(201).json({ contact: await store.addContact(req.user.id, { name, email, notifyAfterMissed }) });
 }));
 
 router.delete('/contacts/:id', wrap(async (req, res) => {

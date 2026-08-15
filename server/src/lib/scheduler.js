@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { sendToUser, pushEnabled } from './push.js';
-import { alertContacts } from './notify.js';
+import { alertContacts, MISSED_ALERT_THRESHOLD } from './notify.js';
 import { nowInTz, toMinutes, weekdayOf, addDays } from './time.js';
 import { dosesForDate, consecutiveMissed } from './doses.js';
 import { getSchedules, cacheStatus } from './schedulecache.js';
@@ -235,7 +235,7 @@ async function tickUser(user, result, clock = nowInTz, send = sendToUser) {
     }
   }
 
-  if (needsEscalationCheck && await checkEscalation(user, now)) result.alerts += 1;
+  if (needsEscalationCheck && await checkEscalation(user, now, send)) result.alerts += 1;
 }
 
 /** Whole days from one YYYY-MM-DD to another. Negative means already past. */
@@ -245,8 +245,16 @@ function daysBetween(from, to) {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
 }
 
-/** Notify emergency contacts once a miss streak crosses the threshold. */
-async function checkEscalation(user, now) {
+/**
+ * Raise the alarm once a patient has ignored several reminders in a row.
+ *
+ * Two things happen, because the people who need to know are in two different
+ * situations. A caregiver has the app, so they get a push notification on their
+ * own account — the fastest way to reach them, and it lands whether or not
+ * email is set up. Everyone gets an email as well, which is the only way to
+ * reach an emergency contact who has no account at all.
+ */
+async function checkEscalation(user, now, send = sendToUser) {
   const [contacts, caregivers] = await Promise.all([
     store.listContacts(user.id),
     store.listCaregiversOf(user.id),
@@ -254,30 +262,53 @@ async function checkEscalation(user, now) {
   const watchers = caregivers.filter((c) => c.alertOnMiss);
   if (contacts.length === 0 && watchers.length === 0) return false;
 
-  const threshold = contacts.length
-    ? Math.min(...contacts.map((c) => Number(c.notifyAfterMissed) || 2))
-    : 2;
+  /*
+   * The lowest bar anybody actually set. Whoever asked to hear soonest decides
+   * when the first alert goes out, and each contact is then filtered again in
+   * alertContacts against their own number — so someone who asked for six is
+   * not emailed because someone else asked for two.
+   *
+   * MISSED_ALERT_THRESHOLD is only a fallback, for caregivers who have no
+   * setting of their own to consult.
+   */
+  const thresholds = contacts
+    .map((c) => Number(c.notifyAfterMissed))
+    .filter((n) => n >= 1);
+  const threshold = thresholds.length ? Math.min(...thresholds) : MISSED_ALERT_THRESHOLD;
 
-  const missed = await consecutiveMissed(user.id, user.timezone);
+  const missed = await consecutiveMissed(user.id, user.timezone, { asOf: now.date });
   if (missed < threshold) return false;
 
-  // One alert per patient per day — contacts must not be spammed every minute.
+  // One alert per patient per day — nobody should be told every minute.
   if (await store.alreadySent(user.id, 'contact', now.date, 'alert')) return false;
 
   const recent = (await dosesForDate(user.id, now.date, user.timezone))
     .filter((d) => d.status === 'missed')
     .map((d) => `${d.time} - ${d.medicineName}${d.dosage ? ` (${d.dosage})` : ''}`)
     .join('\n');
+  const details = recent || 'See the MedRemind history for details.';
 
-  await alertContacts(
-    user,
-    missed,
-    recent || 'See the MedRemind history for details.',
-    contacts,
-    watchers.map((w) => w.user).filter(Boolean),
-  );
+  // Straight to the caregiver's own device.
+  for (const w of watchers) {
+    if (!w.user) continue;
+    await send(w.caregiverId, {
+      type: 'alert',
+      kind: 'escalation',
+      title: `${user.name} has missed ${missed} doses`,
+      body: `${user.name} has not responded to the last ${missed} reminders. Please check on them.`,
+      patientId: user.id,
+      patientName: user.name,
+      missed,
+      speak: null,
+    });
+  }
+
+  await alertContacts(user, missed, details, contacts, watchers.map((w) => w.user).filter(Boolean));
   await store.markSent(user.id, 'contact', now.date, 'alert');
-  console.log(`[scheduler] escalation alert sent for ${user.email} (${missed} missed)`);
+  console.log(
+    `[scheduler] escalation for ${user.email}: ${missed} missed, `
+    + `${watchers.length} caregiver(s) notified, ${contacts.length} contact(s) emailed`,
+  );
   return true;
 }
 

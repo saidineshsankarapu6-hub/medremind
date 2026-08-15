@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 
@@ -14,7 +14,7 @@ import appointmentRoutes from './routes/appointments.js';
 import { runTick, pruneOldSends, startInternalScheduler } from './lib/scheduler.js';
 import { pushEnabled } from './lib/push.js';
 import { aiEnabled, provider as aiProvider, activeModel } from './lib/prescription.js';
-import { emailEnabled, smsEnabled } from './lib/notify.js';
+import { emailEnabled } from './lib/notify.js';
 
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
@@ -41,7 +41,6 @@ app.get('/api/health', (req, res) => {
       aiProvider: aiEnabled ? aiProvider : null,
       aiModel: aiEnabled ? activeModel() : null,
       email: emailEnabled,
-      sms: smsEnabled,
     },
   });
 });
@@ -108,7 +107,7 @@ app.listen(PORT, () => {
   console.log(`  AI prescriptions   : ${aiEnabled ? `on (${aiProvider}: ${activeModel()})` : 'off (set GROQ_API_KEY)'}`);
   console.log(`  reminder cron      : ${process.env.CRON_SECRET ? 'ready at /api/tick' : 'CRON_SECRET not set'}`);
   console.log(`  emergency email    : ${emailEnabled ? 'on' : 'off (set SMTP_*)'}`);
-  console.log(`  emergency SMS      : ${smsEnabled ? 'on' : 'off (set TWILIO_*)'}\n`);
+  console.log('');
 
   // Fires reminders while this process is awake. The external /api/tick ping
   // covers the case where a free host has put it to sleep.
