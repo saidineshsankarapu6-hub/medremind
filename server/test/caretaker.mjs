@@ -153,16 +153,83 @@ try {
   check('the doctor screen loads for the patient too', !/error/i.test(appts.slice(0, 80)),
     appts.slice(0, 120));
 
-  section('5. The caregiver still cannot change anything');
-  const canLog = await car.evaluate(() => (
-    [...document.querySelectorAll('button')].some((b) => /^Taken/.test(b.innerText.trim()))
+  /*
+   * A caregiver named at registration manages the record rather than merely
+   * watching it. The usual arrangement is a relative looking after someone who
+   * finds the app hard to use, and read-only access would let them watch a
+   * dose be missed with no way to act on it.
+   */
+  section('5. The caregiver can manage the patient’s record');
+
+  await car.goto(`${APP}/medicines`, { waitUntil: 'networkidle2', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 2000));
+  const medButtons = await car.evaluate(() => ({
+    add: [...document.querySelectorAll('a, button')].some((b) => /^Add/.test(b.innerText.trim())),
+    edit: [...document.querySelectorAll('a, button')].some((b) => /^Edit/.test(b.innerText.trim())),
+  }));
+  check('they can add a medicine for the patient', medButtons.add, JSON.stringify(medButtons));
+  check('and edit an existing one', medButtons.edit, JSON.stringify(medButtons));
+
+  // Add one, through the form, exactly as the patient would.
+  await car.goto(`${APP}/medicines/new`, { waitUntil: 'networkidle2', timeout: 30000 });
+  await car.waitForSelector('input[placeholder="Metformin"]', { timeout: 20000 });
+  await car.type('input[placeholder="Metformin"]', 'Amlodipine');
+  await car.evaluate(() => {
+    const setV = (el, v) => {
+      const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setV([...document.querySelectorAll('input[type="number"]')].find((i) => i.placeholder === '30'), '20');
+  });
+  await car.click('button[type="submit"]');
+  await new Promise((r) => setTimeout(r, 3000));
+
+  const patientMeds = await db.collection('users').doc(pRec.uid).collection('medicines').get();
+  const names = patientMeds.docs.map((d) => d.data().name);
+  check('the medicine is saved onto the patient, not the caregiver',
+    names.includes('Amlodipine'), JSON.stringify(names));
+
+  const carerOwn = await db.collection('users').doc(cRec.uid).collection('medicines').get();
+  check('and nothing landed on the caregiver’s own record', carerOwn.empty,
+    JSON.stringify(carerOwn.docs.map((d) => d.data().name)));
+
+  // An appointment for the patient.
+  await car.goto(`${APP}/appointments`, { waitUntil: 'networkidle2', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 2000));
+  const canBook = await car.evaluate(() => (
+    [...document.querySelectorAll('button')].some((b) => /add appointment/i.test(b.innerText))
   ));
+  check('they can book a doctor’s appointment for the patient', canBook);
+
+  if (canBook) {
+    await car.evaluate(() => {
+      [...document.querySelectorAll('button')].find((b) => /add appointment/i.test(b.innerText))?.click();
+    });
+    await car.waitForSelector('.appt-modal', { timeout: 15000 });
+    await car.type('.appt-modal input', 'Dr Rao');
+    await car.evaluate(() => {
+      const el = document.querySelector('.appt-modal input[type="date"]');
+      const d = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      s.call(el, d); el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await car.click('.appt-modal button[type="submit"]');
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const appointments = await db.collection('users').doc(pRec.uid).collection('appointments').get();
+    check('the appointment is saved onto the patient',
+      appointments.docs.some((d) => d.data().doctorName === 'Dr Rao'),
+      JSON.stringify(appointments.docs.map((d) => d.data().doctorName)));
+  }
+
+  // And marking a dose taken on the patient's behalf.
   await car.goto(APP, { waitUntil: 'networkidle2', timeout: 30000 });
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, 2500));
   const hasTaken = await car.evaluate(() => (
     [...document.querySelectorAll('button')].some((b) => /^Taken/.test(b.innerText.trim()))
   ));
-  check('no Taken buttons — view only', !hasTaken && !canLog, `taken=${hasTaken}`);
+  check('and mark a dose taken on the patient’s behalf', hasTaken);
+  await car.screenshot({ path: `${OUT}/ct-5-manage.png`, fullPage: true });
 } finally {
   await browser.close();
   for (const uid of made) {

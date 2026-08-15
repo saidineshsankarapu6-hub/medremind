@@ -91,3 +91,37 @@ export function writeLastUser(user) {
     // Non-fatal.
   }
 }
+
+/*
+ * Which patient a caregiver is looking at, remembered across reloads.
+ *
+ * This is not a convenience. Every write carries the patient id taken from
+ * this, and a reload used to clear it and restore it a moment later from the
+ * network — so a caregiver who refreshed and saved a medicine in that gap
+ * wrote it to their own record instead of the patient's. A medicine filed
+ * against the wrong person is worse than an error, because nothing looks
+ * wrong: the caregiver sees it saved, and the patient never gets the reminder.
+ *
+ * Kept per session rather than permanently: opening a new tab should start
+ * from your own record, not silently inside someone else's.
+ */
+const VIEWING = 'medremind.viewing';
+
+export function readViewing() {
+  try {
+    const raw = sessionStorage.getItem(VIEWING);
+    const v = raw ? JSON.parse(raw) : null;
+    return v?.patientId ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeViewing(viewing) {
+  try {
+    if (viewing?.patientId) sessionStorage.setItem(VIEWING, JSON.stringify(viewing));
+    else sessionStorage.removeItem(VIEWING);
+  } catch {
+    // Non-fatal.
+  }
+}

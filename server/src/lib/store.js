@@ -87,7 +87,19 @@ export async function createUser(uid, {
    * them arrived first.
    */
   if (caregiverEmail && normaliseEmail(caregiverEmail) !== ownEmail) {
-    await inviteCaregiver(uid, caregiverEmail).catch(() => {});
+    /*
+     * Named at registration, so they can manage as well as watch: add and edit
+     * medicines, log doses, book appointments. This is someone the patient
+     * chose to look after them, usually a relative managing the medicines of
+     * someone who finds the app hard to use — read-only access would let them
+     * watch a dose be missed and do nothing about it.
+     *
+     * Anyone added later through the care screen still defaults to view-only,
+     * where the patient ticks a box to grant more.
+     */
+    await inviteCaregiver(uid, caregiverEmail, {
+      relation: 'family', canEdit: true, alertOnMiss: true,
+    }).catch(() => {});
   }
   await claimInvites(uid, ownEmail).catch(() => {});
 

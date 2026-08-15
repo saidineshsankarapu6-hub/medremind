@@ -26,7 +26,7 @@ const Care = lazy(() => import('./pages/Care.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
 import { PatientContext } from './patient.js';
-import { clearCache, readLastUser, writeCache, writeLastUser } from './cache.js';
+import { clearCache, readLastUser, readViewing, writeCache, writeLastUser, writeViewing } from './cache.js';
 import { ErrorBox, Loading } from './components/Ui.jsx';
 
 /*
@@ -136,8 +136,16 @@ export default function App() {
   const [connecting, setConnecting] = useState(null);
   // Permissions are asked once, before sign-in — see pages/Onboarding.jsx.
   const [permissionsAsked, setPermissionsAsked] = useState(() => !needsPermissionSetup());
-  // When a caregiver opens a patient, every screen reads that patient.
-  const [viewing, setViewing] = useState(null);
+  /*
+   * When a caregiver opens a patient, every screen reads and writes that
+   * patient. Restored synchronously from the session so a reload cannot leave
+   * a window where a save would land on the caregiver own record instead.
+   */
+  const [viewing, setViewingState] = useState(() => readViewing());
+  const setViewing = useCallback((next) => {
+    setViewingState(next);
+    writeViewing(next);
+  }, []);
   // Patients this account looks after; drives the Patients tab and the default
   // screen a caregiver lands on.
   const [myPatients, setMyPatients] = useState([]);
@@ -168,6 +176,18 @@ export default function App() {
     try {
       const { patients } = await api('/care/patients');
       setMyPatients(patients);
+
+      // Already looking at someone — a reload restored it, so leave it alone
+      // and just refresh the permissions in case the patient changed them.
+      const current = readViewing();
+      if (current) {
+        const still = patients.find((p) => p.patientId === current.patientId);
+        if (still) {
+          setViewing({ patientId: still.patientId, name: still.name, canEdit: still.canEdit });
+          return;
+        }
+      }
+
       if (patients.length === 1) {
         const p = patients[0];
         setViewing({ patientId: p.patientId, name: p.name, canEdit: p.canEdit });
@@ -179,7 +199,7 @@ export default function App() {
       // sign-in, and everything else on the account still works.
       setMyPatients([]);
     }
-  }, [navigate]);
+  }, [navigate, setViewing]);
 
   /* Firebase owns the session; this reacts to it. */
   useEffect(() => {

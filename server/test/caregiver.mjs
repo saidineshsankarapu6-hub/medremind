@@ -13,7 +13,7 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import { auth, db } from '../src/lib/firestore.js';
-import { nowInTz } from '../src/lib/time.js';
+import { nowInTz, addDays } from '../src/lib/time.js';
 
 const API = 'http://localhost:4000/api';
 const TZ = 'Asia/Kolkata';
@@ -165,8 +165,44 @@ try {
     method: 'POST', patientId: patient.uid,
     body: { scheduleId: slot?.scheduleId, status: 'taken', date: TODAY },
   });
-  check('but cannot mark a dose taken — invited access is view-only',
-    tryLog.status === 403, `got ${tryLog.status}`);
+  /*
+   * Named as the caregiver during registration, so they manage the record
+   * rather than only watch it: the usual arrangement is a relative looking
+   * after someone who finds the app hard to use, and being able to see a dose
+   * missed without being able to record it helps nobody.
+   */
+  check('and can mark a dose taken on the patient behalf',
+    tryLog.status === 200, `got ${tryLog.status}`);
+
+  const meds = await call(carerToken, '/medicines', { patientId: patient.uid });
+  check('they can read the patient medicines', meds.status === 200, `got ${meds.status}`);
+
+  const added = await call(carerToken, '/medicines', {
+    method: 'POST', patientId: patient.uid,
+    body: {
+      name: 'Amlodipine', dosage: '5 mg', startDate: TODAY, stockCount: 20,
+      schedules: [{ time: '09:00' }],
+    },
+  });
+  check('they can add a medicine for the patient', added.status < 300,
+    JSON.stringify(added.body).slice(0, 120));
+
+  const onPatient = await call(patient.token, '/medicines');
+  check('and it lands on the patient record, not their own',
+    (onPatient.body.medicines ?? []).some((m) => m.name === 'Amlodipine'),
+    JSON.stringify((onPatient.body.medicines ?? []).map((m) => m.name)));
+
+  const onCarer = await call(carerToken, '/medicines');
+  check('the caregiver own record stays empty',
+    (onCarer.body.medicines ?? []).length === 0,
+    JSON.stringify((onCarer.body.medicines ?? []).map((m) => m.name)));
+
+  const booked = await call(carerToken, '/appointments', {
+    method: 'POST', patientId: patient.uid,
+    body: { doctorName: 'Dr Rao', date: addDays(TODAY, 6), remindDaysBefore: 2 },
+  });
+  check('they can book an appointment for the patient', booked.status < 300,
+    JSON.stringify(booked.body).slice(0, 120));
 
   const stranger = await makeAccount('stranger', stamp, 'Nosy Stranger');
   made.push(stranger.uid);

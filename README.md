@@ -41,8 +41,11 @@ sends real notifications without needing the Play Store.
 - **Caregiver mode** — a patient names a family member by email when they
   register (it must not be their own address). That person does not need an
   account yet: whenever they sign up, the patient's record is already waiting
-  for them, with no acceptance step for either side to forget. View-only by
-  default, so a caregiver can check on doses without altering them.
+  for them, with no acceptance step for either side to forget. A caregiver named
+  this way can manage the record as well as read it — add and edit medicines,
+  mark doses taken, book doctor appointments — because the usual arrangement is
+  a relative looking after someone who finds the app hard to use. Anyone added
+  later through the care screen is view-only unless the patient says otherwise.
 - **Care circle** — share your record with family, a carer or a doctor
 - **Emergency contacts** — emailed if you miss several doses in a row
 - **Adherence insights** — rate, streaks, per-medicine and per-weekday patterns
