@@ -222,14 +222,53 @@ try {
       JSON.stringify(appointments.docs.map((d) => d.data().doctorName)));
   }
 
-  // And marking a dose taken on the patient's behalf.
+  /*
+   * The one thing they cannot do. Organising the schedule is theirs; saying a
+   * tablet was swallowed is the patient's, because it is a claim about what
+   * happened and the missed-dose alert is computed from it.
+   */
   await car.goto(APP, { waitUntil: 'networkidle2', timeout: 30000 });
   await new Promise((r) => setTimeout(r, 2500));
-  const hasTaken = await car.evaluate(() => (
-    [...document.querySelectorAll('button')].some((b) => /^Taken/.test(b.innerText.trim()))
-  ));
-  check('and mark a dose taken on the patient’s behalf', hasTaken);
+  const dashboard = await car.evaluate(() => ({
+    taken: [...document.querySelectorAll('button')].some((b) => /^Taken/.test(b.innerText.trim())),
+    notNow: [...document.querySelectorAll('button')].some((b) => /^Not now/i.test(b.innerText.trim())),
+    text: document.body.innerText,
+  }));
+  check('no Taken button on the patient’s day', !dashboard.taken);
+  check('no Not now button either', !dashboard.notNow);
+  check('and it explains that the patient answers this',
+    /only .* can mark this taken/i.test(dashboard.text),
+    dashboard.text.split('\n').filter((l) => /mark this/i.test(l)).join(' | '));
   await car.screenshot({ path: `${OUT}/ct-5-manage.png`, fullPage: true });
+
+  section('6. The two histories are kept apart');
+  await car.goto(`${APP}/history`, { waitUntil: 'networkidle2', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 2500));
+
+  const tabs = await car.evaluate(() => (
+    [...document.querySelectorAll('.whose-history button')].map((b) => b.innerText.trim())
+  ));
+  check('the caregiver is offered both histories', tabs.length === 2, JSON.stringify(tabs));
+  check('one is the patient’s, named', tabs.some((t) => /Asha/i.test(t)), JSON.stringify(tabs));
+  check('the other is their own', tabs.some((t) => /my history/i.test(t)), JSON.stringify(tabs));
+
+  const patientHistory = await car.evaluate(() => document.body.innerText);
+  check('the patient’s history shows the patient’s medicine',
+    /Metformin/i.test(patientHistory), patientHistory.slice(0, 200));
+
+  await car.evaluate(() => {
+    [...document.querySelectorAll('.whose-history button')]
+      .find((b) => /my history/i.test(b.innerText))?.click();
+  });
+  await new Promise((r) => setTimeout(r, 2500));
+  const ownHistory = await car.evaluate(() => document.body.innerText);
+  check('their own history does not contain the patient’s doses',
+    !/Metformin/i.test(ownHistory),
+    ownHistory.split('\n').filter(Boolean).slice(0, 6).join(' | '));
+  check('and says so plainly rather than looking broken',
+    /nothing recorded for you/i.test(ownHistory),
+    ownHistory.split('\n').filter(Boolean).slice(0, 6).join(' | '));
+  await car.screenshot({ path: `${OUT}/ct-6-history.png`, fullPage: true });
 } finally {
   await browser.close();
   for (const uid of made) {

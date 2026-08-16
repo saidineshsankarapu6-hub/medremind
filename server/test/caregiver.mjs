@@ -166,13 +166,29 @@ try {
     body: { scheduleId: slot?.scheduleId, status: 'taken', date: TODAY },
   });
   /*
-   * Named as the caregiver during registration, so they manage the record
-   * rather than only watch it: the usual arrangement is a relative looking
-   * after someone who finds the app hard to use, and being able to see a dose
-   * missed without being able to record it helps nobody.
+   * Managing the schedule and answering for it are different things. A
+   * caregiver organises which medicines exist and when they are due; whether a
+   * tablet was actually swallowed is a statement about what happened, and only
+   * the patient can make it. The missed-dose alert is computed from these
+   * answers, so a caregiver guessing would turn a guess into a fact.
    */
-  check('and can mark a dose taken on the patient behalf',
-    tryLog.status === 200, `got ${tryLog.status}`);
+  check('but cannot answer Taken on the patient behalf',
+    tryLog.status === 403, `got ${tryLog.status}`);
+  check('and the refusal says why', /only the patient/i.test(tryLog.body?.error ?? ''),
+    tryLog.body?.error);
+
+  const undoAttempt = await call(carerToken, '/doses/log', {
+    method: 'DELETE', patientId: patient.uid,
+    body: { scheduleId: slot?.scheduleId, date: TODAY },
+  });
+  check('nor undo one', undoAttempt.status === 403, `got ${undoAttempt.status}`);
+
+  const ownLog = await call(patient.token, '/doses/log', {
+    method: 'POST',
+    body: { scheduleId: slot?.scheduleId, status: 'taken', date: TODAY },
+  });
+  check('the patient can still answer for themselves', ownLog.status === 200,
+    `got ${ownLog.status}`);
 
   const meds = await call(carerToken, '/medicines', { patientId: patient.uid });
   check('they can read the patient medicines', meds.status === 200, `got ${meds.status}`);

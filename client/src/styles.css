@@ -949,3 +949,13 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 /* An invitation nobody has taken up yet — deliberately distinct from real
    access, because the difference is whether anyone is actually watching. */
 .pending-invite { border-left: 4px solid var(--warn, #b45309); opacity: 0.92; }
+
+/* Whose history a caregiver is looking at. Kept visually distinct from the
+   date-range control beside it: confusing the two would mean reading one
+   person's missed doses as another's. */
+.whose-history { width: 100%; margin-bottom: 14px; }
+.whose-history button { flex: 1; }
+
+/* Shown where the Taken / Not now buttons sit on the patient's own screen, so
+   a caregiver can see the answer is expected rather than merely absent. */
+.tl-readonly { margin-top: 10px; font-style: italic; }

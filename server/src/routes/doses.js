@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
+import { requireAuth, resolvePatient, requireSelf, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz, addDays, toMinutes, weekdayOf } from '../lib/time.js';
 import {
@@ -54,10 +54,13 @@ router.get('/today', wrap(async (req, res) => {
 /**
  * Record a dose as taken or skipped.
  *
+ * The patient only — see requireSelf. A caregiver may organise the schedule
+ * but cannot answer for whether a tablet was swallowed.
+ *
  * Idempotent per (schedule, date): the log document id is derived from the
  * slot, so tapping twice — or from two devices — cannot double-count stock.
  */
-router.post('/log', requireEdit, wrap(async (req, res) => {
+router.post('/log', requireSelf, wrap(async (req, res) => {
   const { scheduleId, status, date, note = null } = req.body ?? {};
 
   if (!['taken', 'skipped'].includes(status)) {
@@ -99,8 +102,8 @@ router.post('/log', requireEdit, wrap(async (req, res) => {
   res.json({ logged: true, date: doseDate, doses, summary: summarise(doses) });
 }));
 
-/** Undo a log entry, returning the slot to pending or missed. */
-router.delete('/log', requireEdit, wrap(async (req, res) => {
+/** Undo a log entry, returning the slot to pending or missed. Patient only. */
+router.delete('/log', requireSelf, wrap(async (req, res) => {
   const { scheduleId, date } = req.body ?? {};
   const tz = await tzOf(req.patientId);
   const doseDate = date || nowInTz(tz).date;

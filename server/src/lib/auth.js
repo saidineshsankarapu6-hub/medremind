@@ -150,6 +150,26 @@ export function requireAdmin(req, res, next) {
 }
 
 /**
+ * Only the patient themselves, whatever access anyone else holds.
+ *
+ * A caregiver manages the schedule — which medicines, what dose, what times —
+ * because they are often the one organising it. Whether a tablet was actually
+ * swallowed is a different kind of claim: it is a statement about what
+ * happened, and only the person it happened to can make it. A caregiver
+ * marking doses taken from across town would produce a history that reads as
+ * fact and is nothing of the sort, which is worse than no history at all,
+ * because the missed-dose alert is computed from it.
+ */
+export function requireSelf(req, res, next) {
+  if (req.patientId && req.patientId !== req.user.id) {
+    return res.status(403).json({
+      error: 'Only the patient can record whether a dose was taken.',
+    });
+  }
+  next();
+}
+
+/**
  * Resolves which patient's record this request targets.
  *
  * No ?patientId means your own. With it, you must hold a care link — or be an

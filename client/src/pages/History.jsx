@@ -10,10 +10,20 @@ const RANGES = [
 ];
 
 export default function History() {
-  const { patientId, refreshKey } = usePatient();
+  const { user, patientId, viewing, displayName, refreshKey } = usePatient();
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+
+  /*
+   * A caregiver has two histories to look at and they must not be mistaken for
+   * each other: their patient's, and their own if they take medicines too.
+   * Whose is on screen is chosen explicitly rather than inferred, because a
+   * run of missed doses means something very different depending on the answer.
+   */
+  const [whose, setWhose] = useState('patient');
+  const showingOwn = Boolean(viewing) && whose === 'mine';
+  const readingFor = showingOwn ? undefined : patientId;
 
   const load = useCallback(async () => {
     setError(null);
@@ -22,13 +32,15 @@ export default function History() {
       const to = new Date();
       const from = new Date(to);
       from.setDate(from.getDate() - (days - 1));
-      setData(await api(`/doses/history?from=${iso(from)}&to=${iso(to)}`, { patientId }));
+      setData(await api(`/doses/history?from=${iso(from)}&to=${iso(to)}`, { patientId: readingFor }));
     } catch (err) {
       setError(err);
     }
-  }, [days, patientId]);
+  }, [days, readingFor]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
+
+  const firstName = (n) => (n ?? '').split(' ')[0];
 
   return (
     <>
@@ -43,12 +55,38 @@ export default function History() {
         </div>
       </header>
 
+      {viewing && (
+        <div className="segmented whose-history" role="tablist">
+          <button
+            type="button" role="tab" aria-selected={!showingOwn}
+            className={!showingOwn ? 'active' : ''}
+            onClick={() => setWhose('patient')}
+          >
+            {firstName(displayName)}’s history
+          </button>
+          <button
+            type="button" role="tab" aria-selected={showingOwn}
+            className={showingOwn ? 'active' : ''}
+            onClick={() => setWhose('mine')}
+          >
+            My history
+          </button>
+        </div>
+      )}
+
       <ErrorBox error={error} onRetry={load} />
 
       {!data && !error && <Loading label="Loading history…" />}
 
       {data && data.days.length === 0 && (
-        <Empty title="Nothing recorded yet" hint="Doses you mark as taken or skipped will show up here." />
+        <Empty
+          title={showingOwn ? 'Nothing recorded for you yet' : 'Nothing recorded yet'}
+          hint={showingOwn
+            ? `Your own doses appear here, separately from ${firstName(displayName)}’s.`
+            : viewing
+              ? `${firstName(displayName)} has not recorded any doses in this period.`
+              : 'Doses you mark as taken or skipped will show up here.'}
+        />
       )}
 
       {data?.days.map((day) => {

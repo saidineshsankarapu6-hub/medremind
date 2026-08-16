@@ -148,6 +148,7 @@ export default function Dashboard() {
             allDone={allDone}
             total={summary.total}
             missed={summary.missed}
+            watching={viewing ? displayName.split(' ')[0] : null}
             tick={tick}
           />
 
@@ -213,7 +214,19 @@ export default function Dashboard() {
                     .filter(Boolean).join(' · ') || 'No extra details'}
                 </p>
 
-                {canEdit && (
+                {/*
+                  * Answering "Taken" is the patient's alone, even for a
+                  * caregiver who may otherwise manage this record. Whether a
+                  * tablet was swallowed is a statement about what happened,
+                  * and the missed-dose alert is computed from these answers —
+                  * a caregiver guessing from across town would produce a
+                  * history that reads as fact and is nothing of the sort.
+                  */}
+                {viewing ? (
+                  <p className="hint tl-readonly">
+                    Only {displayName.split(' ')[0]} can mark this taken.
+                  </p>
+                ) : (
                   <div className="tl-actions">
                     {dose.isLogged ? (
                       <button type="button" className="ghost small" disabled={busyId === dose.scheduleId}
@@ -313,7 +326,7 @@ function StethoscopeIcon() {
  * The single most useful line on the screen: what happens next, and when.
  * Everything else on this page is history or detail.
  */
-function NextUp({ next, nowMinutes, allDone, total, missed }) {
+function NextUp({ next, nowMinutes, allDone, total, missed, watching }) {
   if (total === 0) return null;
 
   if (allDone) {
@@ -334,8 +347,17 @@ function NextUp({ next, nowMinutes, allDone, total, missed }) {
         <span className="nextup-icon"><ClockIcon /></span>
         <div>
           <strong>{missed > 0 ? `${missed} dose${missed > 1 ? 's' : ''} still waiting` : 'Nothing else today'}</strong>
+          {/*
+            * Written to whoever is reading it. A caregiver told to "mark them
+            * taken once you have" is being addressed as the patient, and asked
+            * to do the one thing this screen will not let them do.
+            */}
           <p className="muted">
-            {missed > 0 ? 'Mark them taken once you have.' : 'Your next dose is tomorrow.'}
+            {missed > 0
+              ? (watching
+                ? `${watching} has not answered these yet.`
+                : 'Mark them taken once you have.')
+              : (watching ? `Nothing more for ${watching} today.` : 'Your next dose is tomorrow.')}
           </p>
         </div>
       </div>
