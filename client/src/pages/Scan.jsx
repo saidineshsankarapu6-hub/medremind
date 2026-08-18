@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, ErrorBox, formatTime } from '../components/Ui.jsx';
+import { InteractionList, InteractionDisclaimer } from '../components/Interactions.jsx';
 
 // Kept in step with MIN_STOCK in server/src/lib/stock.js, which is authoritative.
 const MIN_STOCK = 4;
@@ -52,6 +53,8 @@ export default function Scan() {
   const [selected, setSelected] = useState(new Set());
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [interactions, setInteractions] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     api('/prescription/status')
@@ -74,10 +77,34 @@ export default function Scan() {
       const { proposal } = await api('/prescription/scan', { method: 'POST', raw: true, body, patientId });
       setProposal(proposal);
       setSelected(new Set(proposal.medicines.map((_, i) => i)));
+      checkProposal(proposal.medicines);
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /*
+   * Check what was read off the prescription against what the patient already
+   * takes — the scanned sheet is only half the picture, and a new prescription
+   * clashing with an existing medicine is exactly the case worth catching.
+   *
+   * Sent one at a time as candidates so the server sees each against the saved
+   * list; the whole set goes in one call because the check is rate-limited.
+   */
+  async function checkProposal(medicines) {
+    if (!medicines?.length) return;
+    setChecking(true);
+    try {
+      setInteractions(await api('/medicines/interactions', {
+        method: 'POST', patientId,
+        body: { extra: medicines.map((m) => ({ name: m.name, dosage: m.dosage, form: m.form, schedules: m.schedules })) },
+      }));
+    } catch (err) {
+      setInteractions({ error: err.message });
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -201,6 +228,23 @@ export default function Scan() {
             {proposal.medicines.length} medicine{proposal.medicines.length === 1 ? '' : 's'} found.
             Untick anything that is wrong, then add them.
           </p>
+
+          {/*
+            * Before the list, and before anything is saved. A clash between a
+            * new prescription and something already being taken is the case
+            * most worth catching, and the only useful moment to catch it is
+            * while there is still a decision to make.
+            */}
+          {(checking || interactions) && (
+            <section className="interactions-panel">
+              <h2 className="section-title">Taking these together</h2>
+              <InteractionList
+                result={interactions} busy={checking}
+                onRecheck={() => checkProposal(proposal.medicines)}
+              />
+              {interactions?.disclaimer && <InteractionDisclaimer text={interactions.disclaimer} />}
+            </section>
+          )}
 
           {proposal.medicines.map((m, i) => (
             <Card key={i} className={selected.has(i) ? 'proposal on' : 'proposal'}>

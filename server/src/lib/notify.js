@@ -1,4 +1,4 @@
-﻿import nodemailer from 'nodemailer';
+import nodemailer from 'nodemailer';
 
 // Email works with any SMTP account (a Gmail app password is enough).
 const SMTP_HOST = process.env.SMTP_HOST;

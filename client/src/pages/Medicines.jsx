@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
+import { InteractionList, InteractionDisclaimer } from '../components/Interactions.jsx';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -11,6 +12,8 @@ export default function Medicines() {
   const [medicines, setMedicines] = useState(null);
   const [error, setError] = useState(null);
   const [refillFor, setRefillFor] = useState(null);
+  const [interactions, setInteractions] = useState(null);
+  const [checking, setChecking] = useState(false);
   const navigate = useNavigate();
 
   const load = useCallback(async () => {
@@ -24,6 +27,27 @@ export default function Medicines() {
   }, [patientId]);
 
   useEffect(() => { load(); }, [load]);
+
+  /*
+   * Checked whenever the list changes, not on a button. Someone who has to ask
+   * whether their medicines clash has to already suspect they might, which is
+   * exactly the person least likely to be told anything they did not know.
+   */
+  const check = useCallback(async () => {
+    setChecking(true);
+    try {
+      setInteractions(await api('/medicines/interactions', { method: 'POST', patientId, body: {} }));
+    } catch (err) {
+      setInteractions({ error: err.message });
+    } finally {
+      setChecking(false);
+    }
+  }, [patientId]);
+
+  useEffect(() => {
+    if (medicines && medicines.length >= 2) check();
+    else setInteractions(null);
+  }, [medicines?.length, check]);
 
   async function stop(medicine) {
     if (!confirm(`Stop taking ${medicine.name}? Your history is kept.`)) return;
@@ -52,6 +76,19 @@ export default function Medicines() {
       </header>
 
       <ErrorBox error={error} />
+
+      {/*
+        * Above the list, because a warning below it is a warning nobody
+        * scrolled to. Shown whenever there are two or more medicines — the
+        * person who needs this most is the one who never thought to ask.
+        */}
+      {medicines.length >= 2 && (
+        <section className="interactions-panel">
+          <h2 className="section-title">Taking these together</h2>
+          <InteractionList result={interactions} busy={checking} onRecheck={check} />
+          {interactions?.disclaimer && <InteractionDisclaimer text={interactions.disclaimer} />}
+        </section>
+      )}
 
       {/* One column on a phone, two once there is room — see .medicines-grid. */}
       {medicines.length === 0 ? (

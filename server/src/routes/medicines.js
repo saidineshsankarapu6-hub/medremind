@@ -3,6 +3,7 @@ import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz } from '../lib/time.js';
 import { MIN_STOCK } from '../lib/stock.js';
+import { checkInteractions, sharedTimes } from '../lib/interactions.js';
 
 const router = Router();
 router.use(requireAuth, wrap(resolvePatient));
@@ -59,6 +60,60 @@ function validate(body) {
 router.get('/', wrap(async (req, res) => {
   const includeInactive = req.query.includeInactive === 'true';
   res.json({ medicines: await store.listMedicines(req.patientId, { includeInactive }) });
+}));
+
+/**
+ * Check this patient's medicines against each other.
+ *
+ * POST rather than GET because it is a paid-for AI call with a per-minute
+ * limit, and GET invites browsers and caches to make it for free. An optional
+ * `candidate` is checked alongside the saved list, which is what lets the form
+ * warn before anything is stored — the moment the warning is worth having.
+ */
+router.post('/interactions', wrap(async (req, res) => {
+  const saved = await store.listMedicines(req.patientId);
+  const { candidate, extra } = req.body ?? {};
+
+  /*
+   * `candidate` is one medicine being typed into the form; `extra` is a whole
+   * prescription just read off a photograph. Both are checked against the
+   * saved list rather than only against each other, because a new medicine
+   * clashing with an existing one is the case most worth catching — and
+   * neither is stored yet, which is the point: the warning is worth having
+   * before the decision, not after.
+   */
+  const proposed = [
+    ...(candidate ? [candidate] : []),
+    ...(Array.isArray(extra) ? extra : []),
+  ]
+    .filter((m) => m?.name?.trim())
+    .map((m) => ({
+      name: m.name.trim(),
+      dosage: m.dosage ?? null,
+      form: m.form ?? null,
+      instructions: m.instructions ?? null,
+      schedules: Array.isArray(m.schedules) ? m.schedules : [],
+    }));
+
+  const proposedNames = new Set(proposed.map((m) => m.name.toLowerCase()));
+  const list = proposed.length
+    ? [...saved.filter((m) => !proposedNames.has(m.name.toLowerCase())), ...proposed]
+    : saved;
+
+  if (list.length > 25) {
+    return res.status(400).json({ error: 'That is more medicines than one check should cover' });
+  }
+
+  const result = await checkInteractions(list);
+
+  // Which pairs are currently set for the same time. The advice to separate
+  // two medicines by four hours reads very differently when both are at 8am.
+  const pairs = (result.pairs ?? []).map((p) => ({
+    ...p,
+    sharedTimes: sharedTimes(list, p.a, p.b),
+  }));
+
+  res.json({ ...result, pairs });
 }));
 
 router.get('/:id', wrap(async (req, res) => {

@@ -1,4 +1,4 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
 import { requireAuth, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { MISSED_ALERT_THRESHOLD } from '../lib/notify.js';

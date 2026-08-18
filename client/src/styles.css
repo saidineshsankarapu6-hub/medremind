@@ -959,3 +959,62 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 /* Shown where the Taken / Not now buttons sit on the patient's own screen, so
    a caregiver can see the answer is expected rather than merely absent. */
 .tl-readonly { margin-top: 10px; font-style: italic; }
+
+/* ---- Drug interaction warnings ------------------------------------------
+   Severity is carried by the left edge and confidence by weight, so the
+   difference between "this is known" and "this needs checking" is legible
+   before a word is read. A warning that looks certain when it is not teaches
+   people to ignore the ones that are. */
+.interactions-panel { margin-bottom: 22px; }
+
+.interaction {
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px;
+  box-shadow: var(--shadow);
+}
+.interaction-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.interaction-head h4 { margin: 0; font-size: 0.9375rem; }
+.interaction p { margin: 6px 0; font-size: 0.9375rem; line-height: 1.55; }
+
+.interaction.sev-severe { border-left-color: #b42318; }
+.interaction.sev-moderate { border-left-color: #b45309; }
+.interaction.sev-minor { border-left-color: var(--accent); }
+
+/* Uncertain findings are visibly quieter than confident ones. */
+.interaction.conf-high .interaction-head h4 { font-weight: 700; }
+.interaction.conf-medium, .interaction.conf-low { opacity: 0.94; }
+.interaction.conf-low .interaction-head h4 { font-weight: 600; }
+
+.interaction-gap {
+  background: var(--accent-wash-2); border-radius: 10px;
+  padding: 9px 12px; margin-top: 10px !important;
+}
+.interaction-disclaimer { margin-top: 10px; }
+
+.linkish {
+  background: none; border: 0; padding: 0; font: inherit;
+  color: var(--accent-strong); text-decoration: underline; cursor: pointer;
+}
+
+/* ---- Status pills --------------------------------------------------------
+   Used by appointments, interaction warnings and dose status. The class was
+   being applied all along with no rules behind it, so every one of these
+   rendered as plain text beside its heading. */
+.pill {
+  display: inline-block; padding: 3px 9px; border-radius: 999px;
+  font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.03em;
+  text-transform: uppercase; white-space: nowrap;
+  background: var(--accent-wash-2); color: var(--accent-strong);
+}
+.pill.missed { background: #fde8e6; color: #a2231d; }
+.pill.pending { background: #fdf0da; color: #8a5300; }
+.pill.taken { background: var(--accent-wash-2); color: var(--accent-strong); }
+.pill.skipped { background: var(--surface-2, #eef2f0); color: var(--muted, #5a6a62); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pill.missed { background: #4a1512; color: #ffb4ac; }
+  :root:not([data-theme="light"]) .pill.pending { background: #46330d; color: #f6cd7c; }
+}
+:root[data-theme="dark"] .pill.missed { background: #4a1512; color: #ffb4ac; }
+:root[data-theme="dark"] .pill.pending { background: #46330d; color: #f6cd7c; }

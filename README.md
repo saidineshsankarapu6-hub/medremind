@@ -27,6 +27,13 @@ sends real notifications without needing the Play Store.
 **Beyond the basics**
 - **Prescription scanning** — photograph a prescription, an AI reads it and
   proposes a schedule for you to review
+- **Drug interaction checker** — warns when two of your medicines clash, in
+  plain words, with the number of hours to leave between them where spacing the
+  doses is the answer. Runs on the medicines list and on a freshly scanned
+  prescription *before* anything is saved. Each finding carries the model's own
+  confidence: certain ones are stated, uncertain ones are phrased as something
+  to ask a pharmacist, and none of them ever tells you to stop a prescribed
+  medicine. Uses the same free Groq key as scanning
 - **Voice reminders** — reads the medicine name aloud
 - **Refill reminders** — tracks how many you have left
 - **Doctor appointments** — book one and be reminded two days before and again

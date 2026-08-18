@@ -1,4 +1,4 @@
-﻿import {
+import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
   careLinks, careInvites, reminderSends, appointments, doseLogId, FieldValue,
 } from './firestore.js';

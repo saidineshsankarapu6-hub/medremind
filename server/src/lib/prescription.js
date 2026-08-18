@@ -194,7 +194,7 @@ export async function readPrescription(imageBuffer, mediaType) {
  *     against the per-minute budget, so reserving 8k tokens fails the request
  *     before it starts.
  */
-async function groqChat(messages, { json = false, maxTokens = 1500, retries = 2 } = {}) {
+export async function groqChat(messages, { json = false, maxTokens = 1500, retries = 2 } = {}) {
   const res = await fetch(GROQ_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${GROQ_KEY}`, 'Content-Type': 'application/json' },
