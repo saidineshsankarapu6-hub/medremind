@@ -3,7 +3,7 @@ import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz } from '../lib/time.js';
 import { MIN_STOCK } from '../lib/stock.js';
-import { checkInteractions, sharedTimes } from '../lib/interactions.js';
+import { checkInteractions, sharedTimes, suggestGap } from '../lib/interactions.js';
 
 const router = Router();
 router.use(requireAuth, wrap(resolvePatient));
@@ -106,12 +106,19 @@ router.post('/interactions', wrap(async (req, res) => {
 
   const result = await checkInteractions(list);
 
-  // Which pairs are currently set for the same time. The advice to separate
-  // two medicines by four hours reads very differently when both are at 8am.
-  const pairs = (result.pairs ?? []).map((p) => ({
-    ...p,
-    sharedTimes: sharedTimes(list, p.a, p.b),
-  }));
+  /*
+   * Which pairs currently clash, and what to do about it in clock times. "Leave
+   * four hours" is an instruction that has to be worked out before it can be
+   * followed; "take this one at 8, the other at 12" can simply be done.
+   */
+  const pairs = (result.pairs ?? []).map((p) => {
+    const clashes = sharedTimes(list, p.a, p.b);
+    return {
+      ...p,
+      sharedTimes: clashes,
+      suggestion: clashes.length ? suggestGap(clashes[0], p.separationHours) : null,
+    };
+  });
 
   res.json({ ...result, pairs });
 }));

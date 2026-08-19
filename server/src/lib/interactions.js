@@ -55,6 +55,17 @@ RULES
 - "whatHappens" is one plain sentence a non-medical person can read. No jargon
   without explaining it. No hedging words like "may possibly potentially".
 - "advice" is the practical next step, in one sentence.
+- "simple" is the same warning for someone who reads with difficulty, or who is
+  having it read aloud to them. This is the most important field you write.
+  * Under 15 words. One idea only.
+  * Everyday words a child would know. Never "gastrointestinal", "hemorrhage",
+    "absorption", "anticoagulant", "concurrent", "monitor", "efficacy".
+    Say "bleeding", "stomach", "your body cannot use it", "blood thinner".
+  * Say the thing to DO, not the biology. "Do not take these together — ask
+    your doctor" beats any explanation of why.
+  * Name the medicines plainly, and if there is a safe gap, say the gap.
+  * It will be spoken aloud, so write it to be heard: no brackets, no slashes,
+    no abbreviations, no "e.g.".
 - If two medicines are simply the same drug under different names, report that
   as a severe duplicate.
 - Return an empty array if you know of nothing. Do not pad.
@@ -68,6 +79,7 @@ Reply with JSON only:
       "severity": "severe" | "moderate" | "minor",
       "confidence": "high" | "medium" | "low",
       "whatHappens": "one plain sentence",
+      "simple": "under 15 everyday words, to be read aloud",
       "separationHours": 4,
       "advice": "one plain sentence"
     }
@@ -130,6 +142,38 @@ const clamp = (value, allowed, fallback) => (allowed.includes(value) ? value : f
  * when no AI provider is configured, which the UI reports plainly rather than
  * showing an all-clear nobody verified.
  */
+/*
+ * Answers, kept until the medicines change.
+ *
+ * The check runs whenever the medicines screen is opened, which is the right
+ * moment to show it and the wrong moment to spend an AI call: the free tier
+ * allows roughly one a minute, and opening the same screen twice would spend
+ * two to print the same words. The answer depends only on the set of medicines
+ * and their times, so that set is the key — change any of it and the cached
+ * answer is no longer about the question being asked.
+ */
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const cache = new Map();
+
+function cacheKey(medicines) {
+  return medicines
+    .map((m) => [
+      m.name.trim().toLowerCase(),
+      (m.dosage ?? '').trim().toLowerCase(),
+      (m.schedules ?? []).map((s) => s.time).sort().join(','),
+    ].join('|'))
+    .sort()
+    .join('||');
+}
+
+/*
+ * No invalidation hook, deliberately. The key is the medicine set itself, so
+ * adding, editing or stopping one produces a different key and misses the
+ * cache on its own. A hook would be a second thing to remember to call, and
+ * forgetting it would serve an answer about medicines the patient no longer
+ * takes.
+ */
+
 export async function checkInteractions(medicines) {
   const named = (medicines ?? []).filter((m) => m?.name?.trim());
 
@@ -139,6 +183,10 @@ export async function checkInteractions(medicines) {
     return { checked: named.length, pairs: [], notes: '', disclaimer: DISCLAIMER };
   }
   if (!aiEnabled) return { unavailable: true, checked: named.length, disclaimer: DISCLAIMER };
+
+  const key = cacheKey(named);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.result;
 
   let parsed;
   try {
@@ -176,6 +224,12 @@ export async function checkInteractions(medicines) {
         severity: clamp(p.severity, SEVERITIES, 'minor'),
         confidence: clamp(p.confidence, CONFIDENCES, 'low'),
         whatHappens: String(p.whatHappens ?? '').slice(0, 300),
+        /*
+         * The line that gets read aloud and shown largest. Falls back to
+         * whatHappens rather than to nothing: a warning with no words is worse
+         * than a warning in words that are too hard.
+         */
+        simple: String(p.simple || p.whatHappens || '').slice(0, 200),
         advice: String(p.advice ?? '').slice(0, 300),
         separationHours: hours > 0 && hours <= 24 ? Math.round(hours) : null,
       };
@@ -184,12 +238,17 @@ export async function checkInteractions(medicines) {
     .sort((x, y) => SEVERITIES.indexOf(x.severity) - SEVERITIES.indexOf(y.severity)
       || CONFIDENCES.indexOf(x.confidence) - CONFIDENCES.indexOf(y.confidence));
 
-  return {
+  const result = {
     checked: named.length,
     pairs,
     notes: typeof parsed?.notes === 'string' ? parsed.notes.slice(0, 400) : '',
     disclaimer: DISCLAIMER,
   };
+
+  // Only successful answers are kept. A failure cached is a failure repeated
+  // for six hours, and the next attempt might well succeed.
+  cache.set(key, { at: Date.now(), result });
+  return result;
 }
 
 /**
@@ -207,4 +266,33 @@ export function sharedTimes(medicines, a, b) {
   );
   const first = timesOf(a);
   return [...timesOf(b)].filter((t) => first.has(t)).sort();
+}
+
+/**
+ * Turn "leave four hours" into two clock times.
+ *
+ * "Separate these by four hours" is an instruction that has to be worked out
+ * before it can be followed, and arithmetic is exactly what someone struggling
+ * with the rest of this screen should not be asked to do. Given the time they
+ * already take the first medicine, this says when to take the second.
+ *
+ * Returns null when they do not currently clash, since there is nothing to
+ * rearrange.
+ */
+export function suggestGap(clashAt, hours) {
+  if (!clashAt || !hours) return null;
+
+  const [h, m] = clashAt.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+
+  const later = (h + hours) % 24;
+  const wrapped = h + hours >= 24;
+
+  return {
+    first: clashAt,
+    second: `${String(later).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    // Worth saying out loud: a gap that lands after midnight is not a gap
+    // anyone will keep, and the answer is to move the earlier dose instead.
+    nextDay: wrapped,
+  };
 }

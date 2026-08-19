@@ -1018,3 +1018,54 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
 }
 :root[data-theme="dark"] .pill.missed { background: #4a1512; color: #ffb4ac; }
 :root[data-theme="dark"] .pill.pending { background: #46330d; color: #f6cd7c; }
+
+/* ---- Making the warning readable without reading -------------------------
+   Three things carry the meaning before a sentence does: the colour of the
+   card, a symbol that means danger without being a word, and a button that
+   reads it aloud. Someone who cannot read the screen is exactly the person a
+   drug interaction is most likely to harm. */
+
+.interaction-head { align-items: flex-start; }
+.interaction-title { flex: 1; min-width: 0; }
+
+.interaction-symbol {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center;
+}
+.sev-severe .interaction-symbol { background: #fee4e2; color: #b42318; }
+.sev-moderate .interaction-symbol { background: #fef0c7; color: #b45309; }
+.sev-minor .interaction-symbol { background: var(--accent-wash-2); color: var(--accent-strong); }
+
+.speak-button {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--accent-strong); display: grid; place-items: center; cursor: pointer;
+}
+.speak-button:hover { background: var(--accent-wash-2); }
+
+/* The line written to be understood comes first and largest. */
+.interaction-simple {
+  font-size: 1.0625rem !important; font-weight: 600; line-height: 1.5 !important;
+  margin: 10px 0 !important;
+}
+
+/* Two clock faces beat "leave four hours", which has to be worked out first. */
+.interaction-gap {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--accent-wash-2); border-radius: 10px;
+  padding: 10px 13px; margin-top: 10px !important;
+}
+.gap-time {
+  font-size: 1.125rem; font-weight: 700; color: var(--accent-strong);
+  background: var(--surface); border-radius: 8px; padding: 4px 10px;
+}
+.gap-arrow { font-size: 1.25rem; color: var(--accent-strong); }
+.gap-words { flex: 1 1 100%; font-size: 0.875rem; }
+
+/* The clinical wording is kept, but folded away from the person who needs the
+   plain one. */
+.interaction-more { margin-top: 10px; }
+.interaction-more summary {
+  cursor: pointer; font-size: 0.875rem; color: var(--accent-strong);
+}
+.interaction-more p { font-size: 0.875rem !important; }

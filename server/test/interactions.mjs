@@ -98,6 +98,36 @@ try {
   check('and suggests how long to leave between them',
     pair?.separationHours >= 1 && pair?.separationHours <= 24, String(pair?.separationHours));
 
+  /*
+   * The warning has to reach someone who cannot read a medical sentence — and
+   * that person is more exposed to a drug interaction, not less. A plain line
+   * is written for reading aloud, and the hours are turned into two clock
+   * times so nobody has to do arithmetic to follow the advice.
+   */
+  section('The warning reaches someone who reads with difficulty');
+  console.log(`        plain: "${pair?.simple}"`);
+  check('there is a plain-language line', (pair?.simple ?? '').length > 10, pair?.simple);
+  check('it is short enough to hear in one breath',
+    (pair?.simple ?? '').split(/\s+/).length <= 20,
+    `${(pair?.simple ?? '').split(/\s+/).length} words`);
+
+  const JARGON = /gastrointestinal|h[ae]morrhage|anticoagulant|concurrent|efficacy|absorption|contraindicat|adverse|systemic|pharmacokinetic/i;
+  check('it avoids medical jargon', !JARGON.test(pair?.simple ?? ''), pair?.simple);
+  check('it reads aloud cleanly, with no brackets or slashes',
+    !/[()\/]|e\.g\.|i\.e\./.test(pair?.simple ?? ''), pair?.simple);
+  check('and it is simpler than the clinical sentence',
+    (pair?.simple ?? '').length <= (pair?.whatHappens ?? '').length,
+    `simple ${pair?.simple?.length} vs clinical ${pair?.whatHappens?.length}`);
+
+  console.log(`        suggestion: ${JSON.stringify(pair?.suggestion)}`);
+  check('the hours are turned into two clock times', !!pair?.suggestion,
+    JSON.stringify(pair?.suggestion));
+  check('the first time is when they already take it',
+    pair?.suggestion?.first === '08:00', pair?.suggestion?.first);
+  check('the second is the gap later',
+    pair?.suggestion?.second === `${String(8 + pair.separationHours).padStart(2, '0')}:00`,
+    `${pair?.suggestion?.second} from 08:00 + ${pair?.separationHours}h`);
+
   section('It never tells anyone to stop a prescribed medicine');
   const words = JSON.stringify(clash.body.pairs ?? []);
   check('no "stop taking"', !/\bstop taking\b/i.test(words));
@@ -149,6 +179,42 @@ try {
   check('and none of it was saved',
     !(after.body.medicines ?? []).some((m) => ['Aspirin', 'Warfarin'].includes(m.name)),
     JSON.stringify((after.body.medicines ?? []).map((m) => m.name)));
+
+  /*
+   * The check runs whenever the medicines screen opens. On the free AI tier
+   * that allows about one call a minute, opening the same screen twice must
+   * not spend two of them to print the same words.
+   */
+  section('Asking the same question twice costs one answer');
+  const first = Date.now();
+  await call('/medicines/interactions', { method: 'POST', body: {} });
+  const firstMs = Date.now() - first;
+
+  const second = Date.now();
+  const repeat = await call('/medicines/interactions', { method: 'POST', body: {} });
+  const secondMs = Date.now() - second;
+
+  console.log(`        first ${firstMs}ms, repeat ${secondMs}ms`);
+  check('the repeat is served without another AI call', secondMs < Math.max(firstMs / 2, 400),
+    `${firstMs}ms then ${secondMs}ms`);
+  check('and returns the same findings',
+    (repeat.body.pairs ?? []).length === (clash.body.pairs ?? []).length,
+    `${repeat.body.pairs?.length} vs ${clash.body.pairs?.length}`);
+
+  /*
+   * Checked by the answer changing, not by how long it took. The cache lives
+   * in the server process and outlives a test run, so a previous run could
+   * have warmed the very entry this is trying to miss — and timing would then
+   * report a cache that works as a cache that does not.
+   */
+  const countBefore = (await call('/medicines/interactions', { method: 'POST', body: {} }))
+    .body.checked;
+  await add('Paracetamol', '500 mg', ['12:00']);
+  const countAfter = (await call('/medicines/interactions', { method: 'POST', body: {} }))
+    .body.checked;
+  check('adding a medicine asks again rather than reusing the old answer',
+    countAfter === countBefore + 1,
+    `checked ${countBefore} then ${countAfter}`);
 
   section('Guards');
   const tooMany = await call('/medicines/interactions', {
