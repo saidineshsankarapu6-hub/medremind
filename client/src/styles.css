@@ -1069,3 +1069,13 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
   cursor: pointer; font-size: 0.875rem; color: var(--accent-strong);
 }
 .interaction-more p { font-size: 0.875rem !important; }
+
+/* Speaking speed. The scale is labelled in what it does for the listener, not
+   in numbers — "0.72" means nothing to the person choosing it. */
+.voice-speed { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.voice-speed label { display: block; font-weight: 600; font-size: 0.875rem; }
+.voice-speed input[type="range"] { width: 100%; margin-top: 8px; accent-color: var(--accent); }
+.voice-speed-scale {
+  display: flex; justify-content: space-between;
+  font-size: 0.75rem; color: var(--muted); margin-bottom: 10px;
+}

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, disablePush, enablePush, pushStatus } from '../api.js';
-import { setVoiceEnabled, speak, voiceEnabled, voiceSupported } from '../voice.js';
+import {
+  RATE_RANGE, setVoiceEnabled, setVoiceRate, speak, voiceEnabled, voiceRate, voiceSupported,
+} from '../voice.js';
 import { usePatient } from '../patient.js';
 import { Card, ErrorBox } from '../components/Ui.jsx';
 
@@ -9,6 +11,7 @@ export default function Settings({ onSignOut }) {
   const { user } = usePatient();
   const [push, setPush] = useState(null);
   const [voice, setVoice] = useState(voiceEnabled());
+  const [rate, setRate] = useState(voiceRate());
   const [features, setFeatures] = useState(null);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
@@ -138,6 +141,38 @@ export default function Settings({ onSignOut }) {
             {voice ? 'Turn off' : 'Turn on'}
           </button>
         </div>
+
+        {/*
+          * Speed is adjustable because "clear enough" is not the same for
+          * everyone, and the only way to judge it is to hear it. The button
+          * speaks a real reminder at whatever the slider currently says.
+          */}
+        {voice && voiceSupported() && (
+          <div className="voice-speed">
+            <label htmlFor="voice-rate">
+              Speaking speed
+              <input
+                id="voice-rate" type="range"
+                min={RATE_RANGE.min} max={RATE_RANGE.max} step={RATE_RANGE.step}
+                value={rate}
+                onChange={(e) => setRate(setVoiceRate(e.target.value))}
+              />
+            </label>
+            <div className="voice-speed-scale" aria-hidden="true">
+              <span>Slower and clearer</span>
+              <span>Faster</span>
+            </div>
+            <button
+              type="button" className="ghost small"
+              onClick={() => speak(
+                'It is time to take your Metformin. The dose is 500 milligrams. Take it after food. That is Metformin.',
+                { force: true },
+              )}
+            >
+              Hear it
+            </button>
+          </div>
+        )}
       </Card>
 
       <Card>
@@ -171,11 +206,14 @@ export default function Settings({ onSignOut }) {
               Prescription scanning {features.aiPrescription ? `(${features.aiProvider})` : '— add GROQ_API_KEY'}
             </li>
             <li className={features.email ? 'on' : 'off'}>
-              Emergency emails {features.email ? '' : '— add SMTP settings'}
+              Emergency contact emails {features.email ? '' : '— add SMTP settings'}
             </li>
-            <li className={features.sms ? 'on' : 'off'}>
-              Emergency SMS {features.sms ? '' : '— add Twilio settings'}
-            </li>
+            {/*
+              * Caregiver alerts are listed as always on because they are: they
+              * go by push, which needs nothing configured. Only the email to
+              * an emergency contact depends on SMTP.
+              */}
+            <li className="on">Missed-dose alerts to your caregiver</li>
           </ul>
         </Card>
       )}
