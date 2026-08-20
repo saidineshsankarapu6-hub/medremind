@@ -1,9 +1,11 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz } from '../lib/time.js';
 import { MIN_STOCK } from '../lib/stock.js';
 import { checkInteractions, sharedTimes, suggestGap } from '../lib/interactions.js';
+import { describeAppearance } from '../lib/appearance.js';
 
 const router = Router();
 router.use(requireAuth, wrap(resolvePatient));
@@ -138,7 +140,24 @@ router.post('/', requireEdit, wrap(async (req, res) => {
     ...req.body,
     startDate: req.body.startDate || nowInTz(patient.timezone).date,
   });
-  res.status(201).json({ medicine });
+
+  /*
+   * Describe it now, without being asked.
+   *
+   * Somebody who cannot read the name is the person this picture is for, and
+   * they are also the least likely to find a button labelled "let the app draw
+   * it". Doing it on save means the drawing is simply there the first time a
+   * reminder appears.
+   *
+   * Failures are swallowed: the medicine is saved either way, and a reminder
+   * without a drawing is far better than a save that failed over one.
+   */
+  const appearance = await describeAppearance(medicine).catch(() => null);
+  const withPicture = appearance
+    ? await store.saveAppearance(req.patientId, medicine.id, appearance)
+    : medicine;
+
+  res.status(201).json({ medicine: withPicture });
 }));
 
 router.put('/:id', requireEdit, wrap(async (req, res) => {
@@ -156,6 +175,63 @@ router.delete('/:id', requireEdit, wrap(async (req, res) => {
   const existing = await store.getMedicine(req.patientId, req.params.id);
   if (!existing) return res.status(404).json({ error: 'Medicine not found' });
   res.json(await store.deleteMedicine(req.patientId, req.params.id, { hard: req.query.hard === 'true' }));
+}));
+
+/*
+ * A photograph of the tablet or its strip.
+ *
+ * The one image in this app that is certainly of the patient's own medicine.
+ * Somebody who cannot read the name on a strip can still match a picture of
+ * it, so this outranks anything the AI describes.
+ *
+ * Kept small on purpose: it is shown at about the size of a thumbnail and
+ * travels in a notification, and a phone camera photograph is several
+ * megabytes of detail nobody will ever look at.
+ */
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) return cb(null, true);
+    cb(new Error('Please choose a photo (JPEG, PNG or WebP)'));
+  },
+});
+
+router.post('/:id/photo', requireEdit, photoUpload.single('photo'), wrap(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No photo was uploaded' });
+
+  const token = await store.saveMedicinePhoto(req.patientId, req.params.id, {
+    data: req.file.buffer.toString('base64'),
+    contentType: req.file.mimetype,
+  });
+  if (!token) return res.status(404).json({ error: 'Medicine not found' });
+
+  res.status(201).json({ photoToken: token, photoUrl: `/api/photo/${token}` });
+}));
+
+router.delete('/:id/photo', requireEdit, wrap(async (req, res) => {
+  const removed = await store.deleteMedicinePhoto(req.patientId, req.params.id);
+  if (!removed) return res.status(404).json({ error: 'No photo to remove' });
+  res.json({ removed: true });
+}));
+
+/**
+ * Ask what this medicine looks like, when there is no photograph of it.
+ *
+ * A description rather than a picture, and drawn as an obvious diagram — see
+ * lib/appearance.js for why generating a photograph would be the more
+ * dangerous of the two options.
+ */
+router.post('/:id/appearance', requireEdit, wrap(async (req, res) => {
+  const medicine = await store.getMedicine(req.patientId, req.params.id);
+  if (!medicine) return res.status(404).json({ error: 'Medicine not found' });
+
+  const appearance = await describeAppearance(medicine);
+  if (!appearance) {
+    return res.status(503).json({ error: 'Could not work out what this looks like' });
+  }
+
+  res.json({ medicine: await store.saveAppearance(req.patientId, req.params.id, appearance) });
 }));
 
 router.post('/:id/refill', requireEdit, wrap(async (req, res) => {

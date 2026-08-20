@@ -4,6 +4,7 @@ import cors from 'cors';
 
 import { firebaseEnabled } from './lib/firestore.js';
 import authRoutes from './routes/auth.js';
+import photoRoutes from './routes/photo.js';
 import medicineRoutes from './routes/medicines.js';
 import doseRoutes from './routes/doses.js';
 import pushRoutes from './routes/push.js';
@@ -77,6 +78,8 @@ app.all('/api/tick', async (req, res) => {
   }
 });
 
+// Public: a notification image is fetched by the browser without our headers.
+app.use('/api/photo', photoRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/medicines', medicineRoutes);
 app.use('/api/doses', doseRoutes);

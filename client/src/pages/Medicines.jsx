@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, Empty, ErrorBox, Loading, formatTime } from '../components/Ui.jsx';
 import { InteractionList, InteractionDisclaimer } from '../components/Interactions.jsx';
+import { PillImage } from '../components/Pill.jsx';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -102,11 +103,16 @@ export default function Medicines() {
         {medicines.map((m) => (
           <Card key={m.id} className="medicine">
             <div className="medicine-head">
-              <div>
-                <h3>{m.name}</h3>
-                <p className="muted">
-                  {[m.dosage, m.form, m.instructions].filter(Boolean).join(' · ') || 'No details'}
-                </p>
+              {/* Picture beside the name, so the list can be scanned by eye
+                  rather than read line by line. */}
+              <div className="medicine-title">
+                <PillImage medicine={m} size={48} />
+                <div className="medicine-head-text">
+                  <h3>{m.name}</h3>
+                  <p className="muted">
+                    {[m.dosage, m.form, m.instructions].filter(Boolean).join(' · ') || 'No details'}
+                  </p>
+                </div>
               </div>
               {canEdit && (
                 <button type="button" className="ghost small" onClick={() => navigate(`/medicines/${m.id}`)}>

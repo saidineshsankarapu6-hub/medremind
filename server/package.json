@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "node test/voice.mjs && node test/regression.mjs && node test/caregiver.mjs && node test/escalation.mjs && node test/interactions.mjs",
+    "test": "node test/voice.mjs && node test/regression.mjs && node test/caregiver.mjs && node test/escalation.mjs && node test/interactions.mjs && node test/photos.mjs",
     "test:ui": "node test/caregiver-ui.mjs && node test/caretaker.mjs && node test/no-caregiver.mjs",
     "genvapid": "node src/lib/genvapid.js"
   },

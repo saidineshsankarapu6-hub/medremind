@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, ErrorBox, Loading } from '../components/Ui.jsx';
+import { PhotoField } from '../components/PhotoField.jsx';
 
 const FORMS = ['tablet', 'capsule', 'syrup', 'injection', 'drops', 'inhaler', 'cream', 'other'];
 // Kept in step with MIN_STOCK in server/src/lib/stock.js, which is authoritative.
@@ -22,6 +23,7 @@ const blank = () => ({
   name: '', dosage: '', form: 'tablet', instructions: '',
   startDate: new Date().toISOString().slice(0, 10),
   endDate: '', stockCount: '', refillThreshold: 5,
+  photoToken: null, appearance: null,
   schedules: [{ time: '09:00', daysMask: ALL_DAYS, quantity: 1 }],
 });
 
@@ -49,6 +51,8 @@ export default function MedicineForm() {
           endDate: medicine.endDate ?? '',
           stockCount: medicine.stockCount ?? '',
           refillThreshold: medicine.refillThreshold ?? 5,
+          photoToken: medicine.photoToken ?? null,
+          appearance: medicine.appearance ?? null,
           schedules: medicine.schedules.map((s) => ({ time: s.time, daysMask: s.daysMask, quantity: s.quantity })),
         });
       })
@@ -264,6 +268,30 @@ export default function MedicineForm() {
           Counting what is left is how MedRemind knows when to tell you to book
           a repeat prescription — about a week before you run out.
         </p>
+      </Card>
+
+      {/*
+        * A photograph of the tablet, or of its strip.
+        *
+        * The point of the whole feature: somebody who cannot read the name on
+        * a packet can still match a picture of it. Their own photo is the only
+        * image in this app that is certainly of their medicine, so it is asked
+        * for first and everything else is a fallback.
+        */}
+      <Card>
+        <h3>What it looks like</h3>
+        <p className="muted">
+          A photo of the tablet, or of the strip it comes in. It is shown with
+          the reminder, so it can be recognised without reading the name.
+        </p>
+        <PhotoField
+          medicineId={id}
+          patientId={patientId}
+          photoToken={form.photoToken}
+          appearance={form.appearance}
+          name={form.name}
+          onChange={(next) => setForm((f) => ({ ...f, ...next }))}
+        />
       </Card>
 
       <div className="form-actions">

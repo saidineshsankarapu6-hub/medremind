@@ -34,6 +34,13 @@ sends real notifications without needing the Play Store.
   confidence: certain ones are stated, uncertain ones are phrased as something
   to ask a pharmacist, and none of them ever tells you to stop a prescribed
   medicine. Uses the same free Groq key as scanning
+- **A picture of the tablet** — photograph your own strip and it is shown with
+  the reminder, so a medicine can be recognised without reading its name. Where
+  there is no photo the AI describes what that medicine usually looks like and
+  the app draws it, plainly labelled as a drawing. It will not fabricate a
+  photograph: a convincing fake picture of a pill is an instruction to look for
+  a tablet that might not be yours, read by the one person who cannot check the
+  name to find out
 - **Voice reminders** — reads the medicine name aloud
 - **Refill reminders** — tracks how many you have left
 - **Doctor appointments** — book one and be reminded two days before and again

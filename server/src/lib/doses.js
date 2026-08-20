@@ -38,6 +38,15 @@ export function buildDoses(medicines, logs, date, now) {
         dosage: med.dosage,
         form: med.form,
         instructions: med.instructions,
+        /*
+         * How to recognise the tablet, carried on the dose itself.
+         *
+         * The reminder screen is where somebody who cannot read the name most
+         * needs to see what they are looking for, and fetching the medicine
+         * again from there would be a second read of something already in hand.
+         */
+        photoToken: med.photoToken ?? null,
+        appearance: med.appearance ?? null,
         time: s.time,
         quantity: s.quantity,
         status,

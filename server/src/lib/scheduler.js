@@ -180,6 +180,16 @@ async function tickUser(user, result, clock = nowInTz, send = sendToUser) {
       instructions: med.instructions,
       date: now.date,
       time: s.time,
+      /*
+       * A picture of the tablet, on the notification itself.
+       *
+       * This is the moment it matters most: the phone is on the table, the
+       * strip is in the drawer, and somebody who cannot read "Metformin" can
+       * still match a photograph. A URL rather than the bytes, because a push
+       * payload is limited to a few kilobytes — the browser fetches it, which
+       * is why the photo endpoint takes a token instead of a sign-in.
+       */
+      photoUrl: med.photoToken ? `/api/photo/${med.photoToken}` : null,
       speak: user.voiceEnabled
         ? `${first ? 'Time to take your medicine' : 'Reminder'}. ${med.name}`
           + `${med.dosage ? `, ${med.dosage}` : ''}.${med.instructions ? ` ${med.instructions}.` : ''}`

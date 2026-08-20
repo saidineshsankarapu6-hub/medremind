@@ -113,6 +113,13 @@ self.addEventListener('push', (event) => {
     // routine reminder, because it is not one.
     vibrate: isAlert ? [300, 120, 300, 120, 300, 120, 500] : [200, 100, 200],
     silent: false,
+    /*
+     * The tablet, shown on the notification. Android and desktop Chrome render
+     * this as a large picture below the text; iOS ignores it, which costs
+     * nothing. The badge stays the app icon so the status bar is still
+     * recognisably MedRemind.
+     */
+    ...(payload.photoUrl ? { image: payload.photoUrl } : {}),
     data: payload,
     // "Not now" rather than "Skip": the reminder keeps repeating until the
     // dose is actually taken, so the button postpones rather than dismisses.

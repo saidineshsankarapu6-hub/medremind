@@ -1,8 +1,9 @@
 import {
   db, auth, users, userDoc, medicines, doseLogs, contacts, pushSubs,
-  careLinks, careInvites, reminderSends, appointments, doseLogId, FieldValue,
+  careLinks, careInvites, reminderSends, appointments, medicinePhotos, doseLogId, FieldValue,
 } from './firestore.js';
 import { invalidate as invalidateScheduleCache } from './schedulecache.js';
+import { randomBytes } from 'node:crypto';
 import { cacheProfile, getCachedProfile, invalidateUser } from './authcache.js';
 import { MISSED_ALERT_THRESHOLD } from './notify.js';
 
@@ -176,6 +177,13 @@ function toMedicine(snap) {
     active: d.active !== false,
     stockCount: d.stockCount ?? null,
     refillThreshold: d.refillThreshold ?? 5,
+    /*
+     * How to recognise it. A photograph the patient took is certain; an AI
+     * description is a drawing and is labelled as one. Both are here so the
+     * screen can prefer the photograph without a second read.
+     */
+    photoToken: d.photoToken ?? null,
+    appearance: d.appearance ?? null,
     // Schedules live on the medicine rather than in a subcollection: they are
     // always read together, and this keeps a day's dose list to one query.
     schedules: (d.schedules ?? []).map((s) => ({
@@ -752,4 +760,70 @@ export async function deleteAppointment(uid, id) {
   await ref.delete();
   invalidateScheduleCache();
   return true;
+}
+
+/* ------------------------------------------------------------------ *
+ * Tablet photographs
+ *
+ * A person who cannot read the name on a strip can still recognise the strip.
+ * The photograph they took themselves is the only image in this app that is
+ * certainly of their own medicine, so it takes precedence over anything the
+ * AI describes.
+ *
+ * Stored outside the medicine document because medicines are read on every
+ * dashboard load and photographs are looked at far less often than that.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Save a photo and return the token the app will fetch it by.
+ *
+ * The token is random rather than the medicine id because a push notification
+ * shows this image, and the browser fetches a notification image without any
+ * of our headers — there is no opportunity to authenticate. An unguessable URL
+ * is what stands in for that, so it must not be derived from anything a person
+ * could work out.
+ */
+export async function saveMedicinePhoto(uid, medicineId, { data, contentType }) {
+  const existing = await getMedicine(uid, medicineId);
+  if (!existing) return null;
+
+  if (existing.photoToken) {
+    await medicinePhotos().doc(existing.photoToken).delete().catch(() => {});
+  }
+
+  const token = randomBytes(24).toString('base64url');
+  await medicinePhotos().doc(token).set({
+    uid, medicineId, contentType, data, createdAt: FieldValue.serverTimestamp(),
+  });
+
+  await medicines(uid).doc(medicineId).update({ photoToken: token });
+  invalidateScheduleCache();
+  return token;
+}
+
+/** The bytes behind a token. No uid needed: the token is the capability. */
+export async function getPhotoByToken(token) {
+  const snap = await medicinePhotos().doc(token).get();
+  if (!snap.exists) return null;
+  const d = snap.data();
+  return { data: d.data, contentType: d.contentType, uid: d.uid, medicineId: d.medicineId };
+}
+
+export async function deleteMedicinePhoto(uid, medicineId) {
+  const existing = await getMedicine(uid, medicineId);
+  if (!existing?.photoToken) return false;
+
+  await medicinePhotos().doc(existing.photoToken).delete().catch(() => {});
+  await medicines(uid).doc(medicineId).update({ photoToken: FieldValue.delete() });
+  invalidateScheduleCache();
+  return true;
+}
+
+/** Store what the AI says the tablet looks like, used when there is no photo. */
+export async function saveAppearance(uid, medicineId, appearance) {
+  await medicines(uid).doc(medicineId).update({
+    appearance: appearance ?? FieldValue.delete(),
+  });
+  invalidateScheduleCache();
+  return getMedicine(uid, medicineId);
 }

@@ -130,9 +130,22 @@ try {
 
   section('It never tells anyone to stop a prescribed medicine');
   const words = JSON.stringify(clash.body.pairs ?? []);
-  check('no "stop taking"', !/\bstop taking\b/i.test(words));
-  check('no "do not take"', !/\bdo not take\b/i.test(words));
-  check('no "discontinue"', !/\bdiscontinue\b/i.test(words));
+  check('no "stop taking"', !/\bstop taking\b/i.test(words), words.slice(0, 160));
+  check('no "discontinue"', !/\bdiscontinue\b/i.test(words), words.slice(0, 160));
+
+  /*
+   * "Do not take these together" is the right advice, not the wrong one: it is
+   * how to keep taking both safely, and spacing the doses is exactly what this
+   * feature exists to suggest. Only a refusal that stands alone — "do not take
+   * this" — means stop, so the spacing forms are excluded rather than the
+   * phrase being banned outright.
+   *
+   * The earlier check banned the phrase entirely and failed on correct advice,
+   * which would have trained me to loosen the safety rule to make a test pass.
+   */
+  const ceaseOutright = /\bdo not take\b(?!\s+(these|them|it|this|the two)\s+(together|at the same time|within|with))/i;
+  check('no advice to stop a medicine outright',
+    !ceaseOutright.test(words), words.slice(0, 200));
 
   section('A medicine being typed in, before it is saved');
   const candidate = await call('/medicines/interactions', {

@@ -5,6 +5,7 @@ import { usePatient } from '../patient.js';
 import { doseSentence, speak, voiceEnabled } from '../voice.js';
 import { Empty, ErrorBox, Loading, formatTime, formatDate, daysUntil, relativeDay } from '../components/Ui.jsx';
 import { readCache, writeCache } from '../cache.js';
+import { PillImage } from '../components/Pill.jsx';
 
 /*
  * The day as a timeline rather than a list.
@@ -208,11 +209,22 @@ export default function Dashboard() {
                   <StatusChip status={dose.status} />
                 </div>
 
-                <h3 className="tl-name">{dose.medicineName}</h3>
-                <p className="tl-detail">
-                  {[dose.dosage, dose.quantity > 1 ? `${dose.quantity} units` : null, dose.instructions]
-                    .filter(Boolean).join(' · ') || 'No extra details'}
-                </p>
+                {/*
+                  * The picture sits beside the name, not below it. Somebody
+                  * who cannot read "Metformin" needs the two together to
+                  * connect them, and at the moment a dose is due it is the
+                  * picture they will match against the strip in their hand.
+                  */}
+                <div className="tl-titles">
+                  <PillImage medicine={dose} size={52} showCaption />
+                  <div className="tl-titles-text">
+                    <h3 className="tl-name">{dose.medicineName}</h3>
+                    <p className="tl-detail">
+                      {[dose.dosage, dose.quantity > 1 ? `${dose.quantity} units` : null, dose.instructions]
+                        .filter(Boolean).join(' · ') || 'No extra details'}
+                    </p>
+                  </div>
+                </div>
 
                 {/*
                   * Answering "Taken" is the patient's alone, even for a

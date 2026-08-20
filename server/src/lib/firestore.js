@@ -87,3 +87,12 @@ export const reminderSends = () => db.collection('reminderSends');
 export function doseLogId(scheduleId, date) {
   return `${scheduleId}_${date}`;
 }
+
+/**
+ * Photographs of tablets and their strips, kept out of the medicine document.
+ *
+ * A medicine is read on every dashboard load; a photo is looked at only when
+ * somebody wants to see what the tablet looks like. Inline they would be paid
+ * for on every read of a list that mostly does not display them.
+ */
+export const medicinePhotos = () => db.collection('medicinePhotos');

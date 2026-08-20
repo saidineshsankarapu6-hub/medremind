@@ -1079,3 +1079,43 @@ button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); 
   display: flex; justify-content: space-between;
   font-size: 0.75rem; color: var(--muted); margin-bottom: 10px;
 }
+
+/* ---- What the tablet looks like -----------------------------------------
+   Two kinds of picture, and the difference has to be visible. A photograph the
+   patient took is shown plainly. A drawing from the AI's description is drawn
+   flat and captioned, so nobody mistakes an illustration of the usual form for
+   a photograph of the packet in their hand. */
+
+.pill-image {
+  flex: none; border-radius: 12px; overflow: hidden;
+  display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--border);
+}
+.pill-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.pill-image.is-drawing { background: var(--accent-wash-2); }
+.pill-image.is-empty { color: var(--muted); background: var(--bg); }
+
+/* An uncertain drawing is visibly less assertive than a confident one. */
+.pill-image.is-drawing.conf-low,
+.pill-image.is-drawing.conf-medium { border-style: dashed; }
+
+.pill-drawing-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; }
+.pill-caption { font-size: 0.6875rem; color: var(--muted); text-align: center; line-height: 1.2; }
+
+.pill-appearance { display: flex; gap: 14px; align-items: flex-start; }
+.pill-simple { font-weight: 600; margin: 4px 0; }
+
+/* The dose card: picture beside the name, so the two are read together. */
+.tl-titles { display: flex; gap: 12px; align-items: flex-start; }
+.tl-titles-text { min-width: 0; flex: 1; }
+
+/* The medicines list. */
+.medicine-title { display: flex; gap: 12px; align-items: flex-start; min-width: 0; flex: 1; }
+.medicine-head-text { min-width: 0; flex: 1; }
+
+/* Attaching one. */
+.photo-field { margin-top: 6px; }
+.photo-current { display: flex; gap: 14px; align-items: center; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-pick { cursor: pointer; margin: 0; display: inline-flex; align-items: center; }

@@ -4,6 +4,7 @@ import { requireAuth, resolvePatient, requireEdit, wrap } from '../lib/auth.js';
 import * as store from '../lib/store.js';
 import { nowInTz, addDays } from '../lib/time.js';
 import { readPrescription, aiEnabled, provider, activeModel } from '../lib/prescription.js';
+import { describeAppearance } from '../lib/appearance.js';
 import { MIN_STOCK } from '../lib/stock.js';
 
 const router = Router();
@@ -113,6 +114,22 @@ router.post('/confirm', requireEdit, wrap(async (req, res) => {
       refillThreshold: m.refillThreshold ?? 5,
       schedules: m.schedules,
     });
+    /*
+     * What it looks like, worked out as it is saved.
+     *
+     * Somebody who scanned a prescription rather than typing it has just been
+     * handed several medicines they may never have seen, with names they may
+     * not be able to read. The description is the only thing that will tell
+     * them which packet is which — so it is fetched now rather than waiting
+     * for them to go and ask for it per medicine.
+     *
+     * Failures are ignored on purpose: a medicine with no drawing is a
+     * medicine, and a scan that fails because a picture could not be described
+     * would be a much worse outcome than a missing picture.
+     */
+    const appearance = await describeAppearance(medicine).catch(() => null);
+    if (appearance) await store.saveAppearance(req.patientId, medicine.id, appearance);
+
     created.push(medicine.id);
   }
 
