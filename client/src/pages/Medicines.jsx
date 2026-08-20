@@ -9,7 +9,20 @@ import { PillImage } from '../components/Pill.jsx';
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export default function Medicines() {
-  const { patientId, canEdit, refresh } = usePatient();
+  const { patientId, canEdit, refresh, viewing, displayName } = usePatient();
+
+  /*
+   * Whose medicines are on screen.
+   *
+   * A caregiver takes medicines of their own, and mixing the two sets would be
+   * worse than useless: adding one would land on whichever record happened to
+   * be selected, and reading the list would tell you nothing about who takes
+   * what. Chosen explicitly and named, exactly as on the History screen.
+   */
+  const [whose, setWhose] = useState('patient');
+  const showingOwn = Boolean(viewing) && whose === 'mine';
+  const readingFor = showingOwn ? undefined : patientId;
+  const firstName = (n) => (n ?? '').split(' ')[0];
   const [medicines, setMedicines] = useState(null);
   const [error, setError] = useState(null);
   const [refillFor, setRefillFor] = useState(null);
@@ -20,12 +33,12 @@ export default function Medicines() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const { medicines } = await api('/medicines', { patientId });
+      const { medicines } = await api('/medicines', { patientId: readingFor });
       setMedicines(medicines);
     } catch (err) {
       setError(err);
     }
-  }, [patientId]);
+  }, [readingFor]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -37,13 +50,13 @@ export default function Medicines() {
   const check = useCallback(async () => {
     setChecking(true);
     try {
-      setInteractions(await api('/medicines/interactions', { method: 'POST', patientId, body: {} }));
+      setInteractions(await api('/medicines/interactions', { method: 'POST', patientId: readingFor, body: {} }));
     } catch (err) {
       setInteractions({ error: err.message });
     } finally {
       setChecking(false);
     }
-  }, [patientId]);
+  }, [readingFor]);
 
   useEffect(() => {
     if (medicines && medicines.length >= 2) check();
@@ -53,7 +66,7 @@ export default function Medicines() {
   async function stop(medicine) {
     if (!confirm(`Stop taking ${medicine.name}? Your history is kept.`)) return;
     try {
-      await api(`/medicines/${medicine.id}`, { method: 'DELETE', patientId });
+      await api(`/medicines/${medicine.id}`, { method: 'DELETE', patientId: readingFor });
       await load();
       refresh();
     } catch (err) {
@@ -71,12 +84,31 @@ export default function Medicines() {
         {canEdit && (
           <div className="head-actions">
             <Link className="ghost button small" to="/scan">Scan prescription</Link>
-            <Link className="primary button small" to="/medicines/new">Add</Link>
+            <Link className="primary button small" to={showingOwn ? "/medicines/new?mine=1" : "/medicines/new"}>Add</Link>
           </div>
         )}
       </header>
 
       <ErrorBox error={error} />
+
+      {viewing && (
+        <div className="segmented whose-history" role="tablist">
+          <button
+            type="button" role="tab" aria-selected={!showingOwn}
+            className={!showingOwn ? 'active' : ''}
+            onClick={() => setWhose('patient')}
+          >
+            {firstName(displayName)}’s medicines
+          </button>
+          <button
+            type="button" role="tab" aria-selected={showingOwn}
+            className={showingOwn ? 'active' : ''}
+            onClick={() => setWhose('mine')}
+          >
+            My medicines
+          </button>
+        </div>
+      )}
 
       {/*
         * Above the list, because a warning below it is a warning nobody
@@ -94,9 +126,13 @@ export default function Medicines() {
       {/* One column on a phone, two once there is room — see .medicines-grid. */}
       {medicines.length === 0 ? (
         <Empty
-          title="No medicines yet"
-          hint={canEdit ? 'Add one by hand, or photograph a prescription and let the app fill it in.' : 'This patient has no active medicines.'}
-          action={canEdit && <Link className="primary button" to="/medicines/new">Add a medicine</Link>}
+          title={showingOwn ? 'You have no medicines' : 'No medicines yet'}
+          hint={showingOwn
+            ? 'Your own medicines appear here, separately from ' + firstName(displayName) + '’s.'
+            : canEdit
+              ? 'Add one by hand, or photograph a prescription and let the app fill it in.'
+              : 'This patient has no active medicines.'}
+          action={canEdit && <Link className="primary button" to={showingOwn ? "/medicines/new?mine=1" : "/medicines/new"}>Add a medicine</Link>}
         />
       ) : (
         <div className="medicines-grid">

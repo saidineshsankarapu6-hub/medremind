@@ -49,6 +49,8 @@ async function shrink(file) {
 
 export function PhotoField({ medicineId, patientId, photoToken, appearance, name, onChange }) {
   const [busy, setBusy] = useState(null);
+  // A photo chosen before the medicine exists, waiting for it to be created.
+  const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
 
   async function upload(file) {
@@ -99,12 +101,63 @@ export function PhotoField({ medicineId, patientId, photoToken, appearance, name
     }
   }
 
+  /*
+   * On a medicine that does not exist yet.
+   *
+   * The photo cannot be uploaded before there is something to attach it to,
+   * but telling somebody to save and come back is how a feature goes unused:
+   * they are on this screen now, with the strip in their hand, and they will
+   * not return. So the file is held here and the form uploads it the moment
+   * the medicine is created.
+   */
   if (!medicineId) {
     return (
-      <p className="hint">
-        Save this medicine first, then you can add a photo of it — the picture
-        has to belong to something.
-      </p>
+      <div className="photo-field">
+        <div className="photo-current">
+          {pending ? (
+            <div className="pill-image is-photo" style={{ width: 84, height: 84 }}>
+              <img src={pending.url} alt="The photo you chose" />
+            </div>
+          ) : (
+            <PillImage medicine={{ name }} size={84} />
+          )}
+
+          <div className="photo-actions">
+            <label className="ghost button small photo-pick">
+              {pending ? 'Choose another' : 'Take a photo'}
+              <input
+                type="file" accept="image/*" capture="environment" hidden
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const prepared = await shrink(file);
+                  // Revoke the previous preview so a run of retakes does not
+                  // leak object URLs.
+                  if (pending?.url) URL.revokeObjectURL(pending.url);
+                  const next = { file: prepared, url: URL.createObjectURL(prepared) };
+                  setPending(next);
+                  onChange({ photoFile: prepared });
+                }}
+              />
+            </label>
+
+            {pending && (
+              <button
+                type="button" className="ghost small danger"
+                onClick={() => {
+                  URL.revokeObjectURL(pending.url);
+                  setPending(null);
+                  onChange({ photoFile: null });
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+
+        {pending && <p className="hint">This will be saved with the medicine.</p>}
+      </div>
     );
   }
 

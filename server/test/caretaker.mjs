@@ -241,7 +241,44 @@ try {
     dashboard.text.split('\n').filter((l) => /mark this/i.test(l)).join(' | '));
   await car.screenshot({ path: `${OUT}/ct-5-manage.png`, fullPage: true });
 
-  section('6. The two histories are kept apart');
+  /*
+   * Medicines are kept apart the same way histories are. A caregiver who takes
+   * tablets of their own must not see them mixed into their patient's list:
+   * adding one would land on whichever record happened to be selected, and
+   * reading the list would say nothing about who takes what.
+   */
+  section('6. The two medicine lists are kept apart');
+
+  await car.goto(`${APP}/medicines`, { waitUntil: 'networkidle2', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 2500));
+
+  const medTabs = await car.evaluate(() => (
+    [...document.querySelectorAll('.whose-history button')].map((b) => b.innerText.trim())
+  ));
+  check('the caregiver is offered both lists', medTabs.length === 2, JSON.stringify(medTabs));
+  check('one is the patient’s, named', medTabs.some((t) => /Asha/i.test(t)), JSON.stringify(medTabs));
+  check('the other is their own', medTabs.some((t) => /my medicines/i.test(t)), JSON.stringify(medTabs));
+
+  const patientList = await car.evaluate(() => document.body.innerText);
+  check('the patient’s list shows the patient’s medicine',
+    /Metformin/i.test(patientList), patientList.slice(0, 200));
+
+  await car.evaluate(() => {
+    [...document.querySelectorAll('.whose-history button')]
+      .find((b) => /my medicines/i.test(b.innerText))?.click();
+  });
+  await new Promise((r) => setTimeout(r, 2500));
+
+  const ownList = await car.evaluate(() => document.body.innerText);
+  check('their own list does not contain the patient’s medicines',
+    !/Metformin/i.test(ownList),
+    ownList.split('\n').filter(Boolean).slice(0, 6).join(' | '));
+  check('and says so plainly rather than looking broken',
+    /you have no medicines/i.test(ownList),
+    ownList.split('\n').filter(Boolean).slice(0, 6).join(' | '));
+  await car.screenshot({ path: `${OUT}/ct-7-medicines-split.png`, fullPage: true });
+
+  section('7. The two histories are kept apart');
   await car.goto(`${APP}/history`, { waitUntil: 'networkidle2', timeout: 30000 });
   await new Promise((r) => setTimeout(r, 2500));
 

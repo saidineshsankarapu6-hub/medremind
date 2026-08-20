@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { usePatient } from '../patient.js';
 import { Card, ErrorBox, Loading } from '../components/Ui.jsx';
@@ -23,14 +23,27 @@ const blank = () => ({
   name: '', dosage: '', form: 'tablet', instructions: '',
   startDate: new Date().toISOString().slice(0, 10),
   endDate: '', stockCount: '', refillThreshold: 5,
-  photoToken: null, appearance: null,
+  photoToken: null, appearance: null, photoFile: null,
   schedules: [{ time: '09:00', daysMask: ALL_DAYS, quantity: 1 }],
 });
 
 export default function MedicineForm() {
   const { id } = useParams();
   const { state } = useLocation();
-  const { patientId, refresh } = usePatient();
+  const { patientId: viewedPatient, refresh, viewing, displayName } = usePatient();
+  const [search] = useSearchParams();
+
+  /*
+   * Whose record this medicine belongs to.
+   *
+   * A caregiver looking at their own list adds to their own record, not their
+   * patient's — the Add button carries ?mine=1 to say so. Without it a
+   * caregiver adding their own tablet would file it against the person they
+   * happen to be watching, and neither of them would notice until a reminder
+   * arrived for the wrong one.
+   */
+  const forSelf = search.get('mine') === '1';
+  const patientId = forSelf ? undefined : viewedPatient;
   const navigate = useNavigate();
 
   const [form, setForm] = useState(() => (state?.prefill ? { ...blank(), ...state.prefill } : blank()));
@@ -117,8 +130,30 @@ export default function MedicineForm() {
         refillThreshold: Number(form.refillThreshold) || 5,
         schedules: form.schedules,
       };
-      if (id) await api(`/medicines/${id}`, { method: 'PUT', patientId, body: { ...body, active: true } });
-      else await api('/medicines', { method: 'POST', patientId, body });
+      let medicineId = id;
+      if (id) {
+        await api(`/medicines/${id}`, { method: 'PUT', patientId, body: { ...body, active: true } });
+      } else {
+        const created = await api('/medicines', { method: 'POST', patientId, body });
+        medicineId = created.medicine.id;
+      }
+
+      /*
+       * A photo chosen before the medicine existed. It could not be uploaded
+       * then, because the server keys photos by medicine id — so it waited
+       * here and goes up now.
+       *
+       * A failure is not fatal to the save: the medicine and its schedule are
+       * the point, and losing the whole entry over a picture would be a poor
+       * trade. It can be added again from Edit.
+       */
+      if (form.photoFile && medicineId) {
+        const photo = new FormData();
+        photo.append('photo', form.photoFile, 'medicine.jpg');
+        await api(`/medicines/${medicineId}/photo`, {
+          method: 'POST', raw: true, body: photo, patientId,
+        }).catch(() => {});
+      }
       refresh();
       navigate('/medicines');
     } catch (err) {
@@ -133,6 +168,13 @@ export default function MedicineForm() {
     <form onSubmit={submit}>
       <header className="page-head">
         <h1>{id ? 'Edit medicine' : 'New medicine'}</h1>
+        {viewing && !id && (
+          <p className="muted">
+            {forSelf
+              ? 'Adding to your own medicines.'
+              : `Adding to ${displayName.split(' ')[0]}'s medicines.`}
+          </p>
+        )}
       </header>
 
       <ErrorBox error={error} />
