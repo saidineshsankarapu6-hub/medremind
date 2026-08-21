@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api.js';
+import { api, enablePush } from '../api.js';
 import { usePatient } from '../patient.js';
 import { doseSentence, speak, voiceEnabled } from '../voice.js';
 import { Empty, ErrorBox, Loading, formatTime, formatDate, daysUntil, relativeDay } from '../components/Ui.jsx';
@@ -18,6 +18,7 @@ import { PillImage } from '../components/Pill.jsx';
 export default function Dashboard() {
   const {
     user, patientId, canEdit, displayName, viewing, refreshKey, refresh, needsCaregiver,
+    remindersOff, setRemindersOff,
   } = usePatient();
   const cacheOwner = patientId ?? user.id;
   /*
@@ -152,6 +153,35 @@ export default function Dashboard() {
             watching={viewing ? displayName.split(' ')[0] : null}
             tick={tick}
           />
+
+          {/*
+            * Reminders that cannot be delivered.
+            *
+            * This is the worst failure the app has: everything looks normal,
+            * the doses are listed, and nothing will ever arrive. It happens
+            * quietly — permission was never granted, or signing in as another
+            * account on this browser took the registration with it — so the
+            * only way anybody finds out is being told.
+            */}
+          {remindersOff && !viewing && (
+            <div className="alert warn">
+              <strong>Reminders are off on this device.</strong>{' '}
+              Your doses are listed here, but nothing will be sent to you.{' '}
+              <button
+                type="button" className="linkish"
+                onClick={async () => {
+                  try {
+                    await enablePush();
+                    setRemindersOff(false);
+                  } catch (err) {
+                    setError(err);
+                  }
+                }}
+              >
+                Turn reminders on
+              </button>
+            </div>
+          )}
 
           {/*
             * A patient nobody is watching. Naming a caregiver is required on

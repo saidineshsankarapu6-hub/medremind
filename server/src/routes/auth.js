@@ -36,16 +36,31 @@ router.get('/me', requireAuthOrCreate, wrap(async (req, res) => {
     && (await store.listCaregiversOf(req.user.id)).length === 0
     && (await store.listInvitesBy(req.user.id)).length === 0;
 
+  /*
+   * Whether a reminder could actually reach this person.
+   *
+   * Registering a device is silent and can silently not happen: without
+   * notification permission the app gives up without a word, and one browser
+   * can only serve one account, so signing in as somebody else takes the
+   * registration with it. Either way the patient is left with an app that
+   * looks like it is watching the clock for them and cannot reach them at all.
+   *
+   * Reported here so the dashboard can say so. There is no worse failure in
+   * this app than a reminder that was never going to arrive.
+   */
+  const remindersOff = req.user.role === 'patient'
+    && (await store.listSubscriptions(req.user.id)).length === 0;
+
   if (deviceTz && isValidTz(deviceTz) && deviceTz !== req.user.timezone) {
     const updated = await store.updateUser(req.user.id, { timezone: deviceTz });
     console.log(`[auth] timezone for ${req.user.email}: ${req.user.timezone} -> ${deviceTz}`);
     return res.json({
-      user: updated, needsCaregiver,
+      user: updated, needsCaregiver, remindersOff,
       timezoneUpdated: { from: req.user.timezone, to: deviceTz },
     });
   }
 
-  res.json({ user: req.user, needsCaregiver });
+  res.json({ user: req.user, needsCaregiver, remindersOff });
 }));
 
 router.patch('/me', requireAuth, wrap(async (req, res) => {

@@ -87,6 +87,16 @@ try {
     },
   }).then((r) => r.json());
 
+  /*
+   * A reminder that cannot be delivered is the worst failure this app has:
+   * the doses are listed, everything looks normal, and nothing will ever
+   * arrive. It happens silently — permission never granted, or another account
+   * on the same browser taking the registration with it — so the only way
+   * anybody finds out is being told.
+   */
+  check('the API reports that reminders cannot reach them', me.remindersOff === true,
+    JSON.stringify({ remindersOff: me.remindersOff }));
+
   check('the API reports that they need a caregiver', me.needsCaregiver === true,
     JSON.stringify({ role: me.user?.role, needsCaregiver: me.needsCaregiver }));
 
@@ -102,6 +112,13 @@ try {
   await new Promise((r) => setTimeout(r, 3000));
 
   const home = await p2.evaluate(() => document.body.innerText);
+  check('the dashboard warns that reminders are off',
+    /reminders are off on this device/i.test(home),
+    home.split('\n').filter(Boolean).slice(0, 8).join(' | '));
+  check('and offers to turn them on',
+    /turn reminders on/i.test(home),
+    home.split('\n').filter(Boolean).slice(0, 8).join(' | '));
+
   check('the dashboard says nobody is keeping an eye on them',
     /nobody is keeping an eye/i.test(home),
     home.split('\n').filter(Boolean).slice(0, 6).join(' | '));

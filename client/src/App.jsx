@@ -151,6 +151,8 @@ export default function App() {
   const [myPatients, setMyPatients] = useState([]);
   // A patient with nobody watching over them — see /auth/me.
   const [needsCaregiver, setNeedsCaregiver] = useState(false);
+  // A patient whose reminders have nowhere to be delivered — see /auth/me.
+  const [remindersOff, setRemindersOff] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   // Name/role chosen on the sign-up form, needed for the first API call only.
   const signupHints = useRef(null);
@@ -266,6 +268,7 @@ export default function App() {
 
         const { user } = me;
         setNeedsCaregiver(Boolean(me.needsCaregiver));
+        setRemindersOff(Boolean(me.remindersOff));
         signupHints.current = null;
         setConnecting(null);
         if (today) writeCache(user.id, 'today', today);
@@ -436,7 +439,7 @@ export default function App() {
 
   return (
     <PatientContext.Provider
-      value={{ user, viewing, setViewing, refreshKey, refresh, needsCaregiver, setNeedsCaregiver }}
+      value={{ user, viewing, setViewing, refreshKey, refresh, needsCaregiver, setNeedsCaregiver, remindersOff, setRemindersOff }}
     >
       <div className="app">
         {viewing && (
