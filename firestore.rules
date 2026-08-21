@@ -24,6 +24,23 @@ rules_version = '2';
  *   to pull raw documents straight from the browser, which this app has no
  *   need for. A door that is never opened cannot be forced.
  *
+ * WHY THIS IS NOT WRITTEN AS "ONLY THE CAREGIVER MAY READ THE PATIENT"
+ *   Because expressing that rule here would weaken it, not strengthen it.
+ *
+ *   A rule such as `allow read: if exists(careLinks/...)` opens a door: it
+ *   permits a signed-in browser to read Firestore documents directly, and from
+ *   then on the safety of every record depends on that condition being exactly
+ *   right, for every collection, forever. Deny-all needs no such condition to
+ *   be correct. There is no query a browser can craft that returns another
+ *   person's medicines, because there is no query it can craft at all.
+ *
+ *   The caregiver relationship is a matter of judgement — view-only or
+ *   managing, granted or revoked, the patient themselves or somebody watching
+ *   them — and it is decided in one place, in server/src/lib/auth.js, where it
+ *   can be read, reasoned about and tested. server/test/privacy.mjs attacks
+ *   every route with a stranger's credentials and a real patient's ids, and
+ *   treats a 200 as a breach.
+ *
  * WHAT ENFORCES ACCESS INSTEAD
  *   server/src/lib/auth.js
  *     - requireAuth      verifies the Firebase ID token on every request
