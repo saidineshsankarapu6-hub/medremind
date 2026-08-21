@@ -1,3 +1,4 @@
+import { apiAsset } from '../api.js';
 /*
  * What the tablet looks like.
  *
@@ -130,7 +131,7 @@ export function PillImage({ medicine, size = 56, showCaption = false }) {
   if (photoToken) {
     return (
       <div className="pill-image is-photo" style={{ width: size, height: size }}>
-        <img src={`/api/photo/${photoToken}`} alt={`Photo of ${name}`} loading="lazy" />
+        <img src={apiAsset(`/api/photo/${photoToken}`)} alt={`Photo of ${name}`} loading="lazy" />
       </div>
     );
   }

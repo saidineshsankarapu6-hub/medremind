@@ -1,10 +1,21 @@
-# Render blueprint for the MedRemind API.
+# Render blueprint for MedRemind — both halves.
 #
-# In the Render dashboard: New > Blueprint, point it at this repository, then
-# fill in the secret values it prompts for. The free plan sleeps after 15
-# minutes of inactivity — the cron-job.org ping described in the README both
-# wakes it and drives reminders.
+# In the Render dashboard: New > Blueprint, point it at this repository, and
+# Render creates both services and prompts for the secrets marked `sync: false`.
+#
+# The two live on different domains, which matters more than it sounds:
+#   - ALLOWED_ORIGINS on the API must name the app's URL, or the browser blocks
+#     every request as cross-origin.
+#   - VITE_API_URL is baked into the app at build time, so changing it means a
+#     rebuild, not a restart.
+#   - The app's URL must be added to Firebase Console > Authentication >
+#     Settings > Authorized domains, or sign-in fails there and nowhere else.
+#
+# The free web service sleeps after 15 minutes idle. The cron-job.org ping
+# described in the README both wakes it and drives the reminders.
+
 services:
+  # ---------------------------------------------------------------- API ----
   - type: web
     name: medremind-api
     runtime: node
@@ -17,30 +28,42 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+
       # --- Firebase (required) -------------------------------------------
       # Paste the whole service-account JSON as one line.
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false
       - key: FIREBASE_PROJECT_ID
         sync: false
+
       # --- Reminder cron (required) --------------------------------------
       # Any long random string; cron-job.org sends it back as ?key=
       - key: CRON_SECRET
         generateValue: true
+
       # --- Web push (required for reminders) -----------------------------
+      # Generate with: cd server && npm run genvapid
       - key: VAPID_PUBLIC_KEY
         sync: false
       - key: VAPID_PRIVATE_KEY
         sync: false
       - key: VAPID_SUBJECT
         value: mailto:admin@medremind.local
-      # --- Lock the API to your Firebase Hosting URL ---------------------
+
+      # --- Lock the API to the app's own URL -----------------------------
+      # Set this to the static site's address once Render has assigned it.
+      # Until then the API accepts any origin, which is fine while nothing is
+      # deployed and wrong the moment something is.
       - key: ALLOWED_ORIGINS
         sync: false
-      # --- Optional: prescription scanning -------------------------------
+
+      # --- Optional: prescription scanning and interaction checking ------
       - key: GROQ_API_KEY
         sync: false
+
       # --- Optional: emergency contact email ------------------------------
+      # Without these the caregiver still gets a push alert; only the email to
+      # a contact who has no account depends on SMTP.
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -49,3 +72,55 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+
+  # ---------------------------------------------------------------- APP ----
+  - type: web
+    name: medremind
+    runtime: static
+    plan: free
+    rootDir: client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Where the app sends its API calls. Baked in at build time — set it to
+      # the API service's URL, then redeploy the app so the value takes.
+      - key: VITE_API_URL
+        sync: false
+      # Firebase web config. Public by design: these identify the project, they
+      # do not grant access to it.
+      - key: VITE_FIREBASE_API_KEY
+        sync: false
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: VITE_FIREBASE_PROJECT_ID
+        sync: false
+      - key: VITE_FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
+        sync: false
+      - key: VITE_FIREBASE_APP_ID
+        sync: false
+
+    routes:
+      # Every path that is not a real file is the single-page app. Without this
+      # a refresh on /medicines returns 404 rather than the app.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+    headers:
+      # The service worker must never be served stale: a cached one keeps
+      # running the old code, and the old code is what decides whether a
+      # reminder is delivered.
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /manifest.webmanifest
+        name: Cache-Control
+        value: public, max-age=3600
+      # Hashed filenames, so they can be cached hard and forever.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

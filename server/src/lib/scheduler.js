@@ -48,6 +48,28 @@ const CONSULT_LEAD_DAYS = Number(process.env.CONSULT_LEAD_DAYS || 7);
 const APPOINTMENT_HOUR = Number(process.env.APPOINTMENT_REMINDER_HOUR || 9);
 
 /*
+ * Where this API can be reached from outside.
+ *
+ * A notification's image is fetched by the browser itself, against the origin
+ * of the page that registered the service worker — which is the app, not the
+ * API. Locally they are the same host and a relative path works; deployed they
+ * are two different domains, and a relative path silently resolves to a 404 on
+ * the app's own origin. The photograph would simply stop appearing, with
+ * nothing to say why.
+ *
+ * Render provides RENDER_EXTERNAL_URL for a web service. PUBLIC_API_URL
+ * overrides it anywhere else. Empty locally, where the dev server proxies /api
+ * and a relative path is correct.
+ */
+const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '')
+  .replace(/\/$/, '');
+
+/** A path the outside world can fetch, absolute when we know our own address. */
+function publicUrl(path) {
+  return PUBLIC_API_URL ? `${PUBLIC_API_URL}${path}` : path;
+}
+
+/*
  * Telling somebody else that a patient has stopped responding.
  *
  * Checked on the same beat as the reminders. It costs a read, which is why it
@@ -60,6 +82,7 @@ const APPOINTMENT_HOUR = Number(process.env.APPOINTMENT_REMINDER_HOUR || 9);
  * alarm is background noise, and the caregiver has either seen it or is not
  * near their phone.
  */
+
 const ESCALATION_CHECK_MINUTES = Number(process.env.ESCALATION_CHECK_MINUTES || 5);
 const ESCALATION_REPEAT_MINUTES = Number(process.env.ESCALATION_REPEAT_MINUTES || 15);
 const ESCALATION_MAX_REPEATS = Number(process.env.ESCALATION_MAX_REPEATS || 6);
@@ -189,7 +212,7 @@ async function tickUser(user, result, clock = nowInTz, send = sendToUser) {
        * payload is limited to a few kilobytes — the browser fetches it, which
        * is why the photo endpoint takes a token instead of a sign-in.
        */
-      photoUrl: med.photoToken ? `/api/photo/${med.photoToken}` : null,
+      photoUrl: med.photoToken ? publicUrl(`/api/photo/${med.photoToken}`) : null,
       speak: user.voiceEnabled
         ? `${first ? 'Time to take your medicine' : 'Reminder'}. ${med.name}`
           + `${med.dosage ? `, ${med.dosage}` : ''}.${med.instructions ? ` ${med.instructions}.` : ''}`

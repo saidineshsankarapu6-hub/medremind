@@ -11,6 +11,16 @@ import { idToken, signOut, currentRefreshToken } from './firebase.js';
 // deployed build.
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+/**
+ * A URL for something the API serves that the browser fetches directly — an
+ * <img src>, rather than a call through api(). Same reasoning as the server
+ * side: relative works only while the app and the API share an origin, which
+ * they do locally and do not once deployed.
+ */
+export function apiAsset(path) {
+  return `${BASE}${path}`;
+}
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
