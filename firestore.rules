@@ -6,7 +6,9 @@ rules_version = '2';
  *
  * REQUIREMENT
  *   1. A user's profile must not be visible to anyone else.
- *   2. A user's medicines and dose history must not be visible to anyone else.
+ *   2. A user's medicines, dose history and photographs must not be visible to
+ *      anyone else.
+ *   3. Nobody may give themselves access to another person's record.
  *
  * HOW THIS FILE MEETS IT
  *   By denying every browser request outright.
@@ -28,6 +30,8 @@ rules_version = '2';
  *     - resolvePatient   you get your own record, or one you hold a care link
  *                        for; anything else is a 403
  *     - requireEdit      a view-only care link cannot write
+ *     - requireSelf      only the patient may record a dose as taken, whatever
+ *                        else a caregiver is allowed to manage
  *     - requireAdmin     admin-only routes
  *   server/src/lib/store.js
  *     Every query is scoped to a single user's subtree, so one user's data is
@@ -37,10 +41,15 @@ rules_version = '2';
  *   users/{uid}                     the person themselves; admins may read
  *   users/{uid}/medicines/{id}      that user, plus holders of a care link
  *   users/{uid}/doseLogs/{id}       same
+ *   users/{uid}/appointments/{id}   same
  *   users/{uid}/contacts/{id}       that user only
  *   users/{uid}/pushSubs/{id}       that user's devices only
  *   careLinks/{id}                  the patient and the caregiver named on it
  *   careInvites/{id}                caregivers invited by email, not yet signed up
+ *   medicinePhotos/{token}          photographs of tablets; served by the API
+ *                                   through an unguessable token, never read
+ *                                   from the browser directly
+ *   pushEndpoints/{id}              which account owns each device
  *   reminderSends/{id}              server bookkeeping; no user access at all
  *
  * IF YOU EVER ADD DIRECT CLIENT ACCESS
@@ -88,17 +97,32 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---- Photographs of medicines ---------------------------------------
+    // A picture of somebody's tablet strip, and the medicine it belongs to.
+    //
+    // These are served by the API at /api/photo/{token}, without a signed-in
+    // session, because a push notification's image is fetched by the browser
+    // with none of our headers attached. That single unguessable token is the
+    // whole of the protection, which only holds while the collection itself
+    // cannot be listed: read access here would let anyone enumerate every
+    // token, and with it every patient's medication, one document at a time.
+    match /medicinePhotos/{token} {
+      allow read, write: if false;
+    }
+
     // ---- Device ownership index -----------------------------------------
     // Which account currently owns each push endpoint, so one person's
     // reminders cannot surface on a device someone else has since signed in
-    // on. Server-only.
+    // on. Write access here would let an attacker point another person's
+    // reminders at their own device. Server-only.
     match /pushEndpoints/{endpointId} {
       allow read, write: if false;
     }
 
     // ---- Reminder bookkeeping -------------------------------------------
-    // Tracks which reminders have already been sent. Server-only; a client
-    // that could write here could suppress someone's medication reminders.
+    // Tracks which reminders have already been sent, including the missed-dose
+    // alerts that call a caregiver for help. Server-only: a client that could
+    // write here could mark those alerts as already sent and silence them.
     match /reminderSends/{sendId} {
       allow read, write: if false;
     }
