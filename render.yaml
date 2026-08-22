@@ -77,7 +77,8 @@ services:
   - type: web
     name: medremind
     runtime: static
-    plan: free
+    # No plan here: a static site is always free, and Render rejects the
+    # field outright for this runtime rather than ignoring it.
     rootDir: client
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
